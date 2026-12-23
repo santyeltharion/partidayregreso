@@ -1,5 +1,16 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Panel de administración de cartas
+
+La ruta `/admin` inicia sesión con Supabase Auth (correo y contraseña) y permite crear, editar y borrar registros de `cartas`. Para habilitarla:
+
+1. Define `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` en `.env.local`. Usa la clave anon/public, nunca la `service_role`.
+2. Crea en Supabase una tabla `cartas` con una columna primaria `id` (por ejemplo, UUID con `gen_random_uuid()`), además de `nombre` (texto), `tipo` (texto), `faccion` (texto), `puntos` (numérico), `reglas` (texto) e `imagen_url` (texto).
+3. Crea el bucket `imagenes-cartas` y configúralo como público para que las URL de imagen se puedan mostrar. La carga, actualización y borrado de objetos deben quedar limitados a administradores.
+4. Crea las cuentas administrativas desde Supabase Auth. Activa RLS en `cartas` y `storage.objects` y crea políticas que permitan cambios solo a esas cuentas; no concedas permisos de escritura a cualquier usuario autenticado. Por ejemplo, las políticas pueden comprobar el claim no editable por el usuario `auth.jwt() -> 'app_metadata' ->> 'role' = 'admin'`.
+
+El panel no contiene secretos y la comprobación de sesión en la interfaz no sustituye a RLS: las políticas de la base de datos y de Storage son las que protegen los datos y las imágenes.
+
 ## Getting Started
 
 First, run the development server:

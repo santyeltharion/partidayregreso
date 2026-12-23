@@ -1,0 +1,281 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createClient, type User } from "@supabase/supabase-js";
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+
+type Carta = {
+  id: string;
+  nombre: string;
+  tipo: string;
+  faccion: string;
+  puntos: number;
+  reglas: string;
+  imagen_url: string;
+};
+
+export default function AdminPage() {
+  const [user, setUser] = useState<User | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [mensaje, setMensaje] = useState("");
+  const [cartas, setCartas] = useState<Carta[]>([]);
+
+  const [editId, setEditId] = useState<string | null>(null);
+  const [nombre, setNombre] = useState("");
+  const [tipo, setTipo] = useState("");
+  const [faccion, setFaccion] = useState("");
+  const [puntos, setPuntos] = useState(0);
+  const [reglas, setReglas] = useState("");
+  const [imagenUrl, setImagenUrl] = useState("");
+  const [archivo, setArchivo] = useState<File | null>(null);
+
+  async function cargarCartas() {
+    const { data, error } = await supabase
+      .from("cartas")
+      .select("*")
+      .order("nombre", { ascending: true });
+    if (!error && data) setCartas(data);
+  }
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      const actual = data.session?.user ?? null;
+      setUser(actual);
+      if (actual) cargarCartas();
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const actual = session?.user ?? null;
+      setUser(actual);
+      if (actual) cargarCartas();
+    });
+
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  async function iniciarSesion(e: React.FormEvent) {
+    e.preventDefault();
+    setMensaje("");
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) setMensaje("Error al entrar: " + error.message);
+  }
+
+  async function cerrarSesion() {
+    await supabase.auth.signOut();
+    setCartas([]);
+  }
+
+  function limpiarFormulario() {
+    setEditId(null);
+    setNombre("");
+    setTipo("");
+    setFaccion("");
+    setPuntos(0);
+    setReglas("");
+    setImagenUrl("");
+    setArchivo(null);
+  }
+
+  function prepararEdicion(carta: Carta) {
+    setEditId(carta.id);
+    setNombre(carta.nombre || "");
+    setTipo(carta.tipo || "");
+    setFaccion(carta.faccion || "");
+    setPuntos(carta.puntos ?? 0);
+    setReglas(carta.reglas || "");
+    setImagenUrl(carta.imagen_url || "");
+    setArchivo(null);
+  }
+
+  async function guardarCarta(e: React.FormEvent) {
+    e.preventDefault();
+    setMensaje("");
+
+    let urlFinal = imagenUrl;
+
+    if (archivo) {
+      const nombreLimpio = archivo.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const ruta = `${Date.now()}-${nombreLimpio}`;
+      const { error: errorSubida } = await supabase.storage
+        .from("imagenes-cartas")
+        .upload(ruta, archivo, { upsert: false });
+
+      if (errorSubida) {
+        setMensaje("Error subiendo imagen: " + errorSubida.message);
+        return;
+      }
+
+      const { data: publica } = supabase.storage
+        .from("imagenes-cartas")
+        .getPublicUrl(ruta);
+      urlFinal = publica.publicUrl;
+    }
+
+    const datos = {
+      nombre,
+      tipo,
+      faccion,
+      puntos: Number(puntos),
+      reglas,
+      imagen_url: urlFinal,
+    };
+
+    if (editId) {
+      const { error } = await supabase.from("cartas").update(datos).eq("id", editId);
+      if (error) {
+        setMensaje("Error al actualizar: " + error.message);
+        return;
+      }
+      setMensaje("Carta actualizada.");
+    } else {
+      const { error } = await supabase.from("cartas").insert(datos);
+      if (error) {
+        setMensaje("Error al crear: " + error.message);
+        return;
+      }
+      setMensaje("Carta creada.");
+    }
+
+    limpiarFormulario();
+    cargarCartas();
+  }
+
+  async function borrarCarta(id: string) {
+    setMensaje("");
+    const { error } = await supabase.from("cartas").delete().eq("id", id);
+    if (error) {
+      setMensaje("Error al borrar: " + error.message);
+      return;
+    }
+    setMensaje("Carta borrada.");
+    cargarCartas();
+  }
+
+  if (!user) {
+    return (
+      <main className="mx-auto max-w-md p-6">
+        <h1 className="mb-4 text-2xl font-bold">Acceso Admin — Partida y Regreso</h1>
+        <form onSubmit={iniciarSesion} className="space-y-3">
+          <input
+            type="email"
+            placeholder="Correo"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full rounded border p-2"
+            required
+          />
+          <input
+            type="password"
+            placeholder="Contraseña"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full rounded border p-2"
+            required
+          />
+          <button type="submit" className="w-full rounded bg-black p-2 text-white">
+            Entrar
+          </button>
+        </form>
+        {mensaje && <p className="mt-3 text-sm text-red-600">{mensaje}</p>}
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto max-w-4xl space-y-8 p-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Gestor de cartas</h1>
+        <button onClick={cerrarSesion} className="rounded border px-3 py-1 text-sm">
+          Cerrar sesión
+        </button>
+      </div>
+
+      <form onSubmit={guardarCarta} className="grid gap-3 rounded border p-4 md:grid-cols-2">
+        <input
+          placeholder="Nombre"
+          value={nombre}
+          onChange={(e) => setNombre(e.target.value)}
+          className="rounded border p-2"
+          required
+        />
+        <input
+          placeholder="Tipo"
+          value={tipo}
+          onChange={(e) => setTipo(e.target.value)}
+          className="rounded border p-2"
+        />
+        <input
+          placeholder="Facción"
+          value={faccion}
+          onChange={(e) => setFaccion(e.target.value)}
+          className="rounded border p-2"
+        />
+        <input
+          type="number"
+          placeholder="Puntos"
+          value={puntos}
+          onChange={(e) => setPuntos(Number(e.target.value))}
+          className="rounded border p-2"
+        />
+        <textarea
+          placeholder="Reglas"
+          value={reglas}
+          onChange={(e) => setReglas(e.target.value)}
+          className="rounded border p-2 md:col-span-2"
+          rows={3}
+        />
+        <input
+          type="file"
+          accept="image/*"
+          onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
+          className="rounded border p-2 md:col-span-2"
+        />
+        <div className="flex gap-2 md:col-span-2">
+          <button type="submit" className="rounded bg-black px-4 py-2 text-white">
+            {editId ? "Guardar cambios" : "Crear carta"}
+          </button>
+          {editId && (
+            <button type="button" onClick={limpiarFormulario} className="rounded border px-4 py-2">
+              Cancelar edición
+            </button>
+          )}
+        </div>
+      </form>
+
+      {mensaje && <p className="text-sm font-medium">{mensaje}</p>}
+
+      <div className="space-y-2">
+        {cartas.map((carta) => (
+          <div key={carta.id} className="flex items-center justify-between rounded border p-3">
+            <div>
+              <p className="font-semibold">{carta.nombre}</p>
+              <p className="text-sm text-gray-600">
+                {carta.tipo} · {carta.faccion} · {carta.puntos} pts
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => prepararEdicion(carta)}
+                className="rounded border px-3 py-1 text-sm"
+              >
+                Editar
+              </button>
+              <button
+                onClick={() => borrarCarta(carta.id)}
+                className="rounded border px-3 py-1 text-sm text-red-600"
+              >
+                Borrar
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </main>
+  );
+}
+
