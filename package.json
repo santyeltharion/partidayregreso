@@ -16,6 +16,10 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+
+
+
+    
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
@@ -24,3 +28,29 @@
     "typescript": "^5"
   }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
