@@ -9,7 +9,7 @@ import {
   type ArmyEntry,
   type Card,
   type Category,
-  type Faction,
+  type Army,
   type ListContent,
 } from "@/lib/game-data";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -38,13 +38,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function factionIcon(faction: Faction | undefined) {
-  if (!faction) return null;
-  return <Image src={faction.icono_url || "/logo-partida-regreso.webp.png"} alt="" width={28} height={28} unoptimized className="h-7 w-7 rounded-full object-contain" />;
+function armyIcon(army: Army | undefined) {
+  if (!army) return null;
+  return <Image src={army.icono_url || "/logo-partida-regreso.webp.png"} alt="" width={28} height={28} unoptimized className="h-7 w-7 rounded-full object-contain" />;
 }
 
 export default function ListsPage() {
-  const [factions, setFactions] = useState<Faction[]>([]);
+  const [armies, setArmies] = useState<Army[]>([]);
   const [cards, setCards] = useState<Card[]>([]);
   const [savedLists, setSavedLists] = useState<ArmyRow[]>([]);
   const [name, setName] = useState(defaultName);
@@ -55,6 +55,7 @@ export default function ListsPage() {
   const [deck, setDeck] = useState<CommandSlot[]>(emptyDeck);
   const [notes, setNotes] = useState("");
   const [showAllFactions, setShowAllFactions] = useState(false);
+  const [factionPickerOpen, setFactionPickerOpen] = useState(false);
   const [selectedCardId, setSelectedCardId] = useState("");
   const [selectedUpgradeIds, setSelectedUpgradeIds] = useState<Record<string, string>>({});
   const [armyId, setArmyId] = useState<string | null>(null);
@@ -65,25 +66,35 @@ export default function ListsPage() {
   const [notice, setNotice] = useState("");
   const basePoints = mode === "escaramuza" ? 500 : 800;
   const allowedPoints = basePoints + margin;
-  const mainFaction = factions.find((faction) => faction.slug === factionSlug);
-  const alliedSlugs = mainFaction?.aliados ?? [];
+  const mainArmy = armies.find((army) => army.slug === factionSlug);
+  const alliedSlugs = mainArmy?.aliados ?? [];
   const allowedFactionSlugs = [factionSlug, ...alliedSlugs];
 
   const loadData = useCallback(async () => {
     try {
       const supabase = getSupabaseClient();
-      const [factionResult, cardResult, listResult] = await Promise.all([
+      const [armyResult, cardResult, listResult] = await Promise.all([
         supabase.from("facciones").select("id,nombre,slug,bando,icono_url,color_hex,descripcion,aliados").order("nombre"),
         supabase.from("cartas").select("id,nombre,es_unica,tipo_carta,faccion,puntos,imagen_url,reglas_texto,datos").order("nombre"),
         supabase.from("ejercitos").select("id,nombre,modo,faccion,limite_puntos,contenido,created_at").order("created_at", { ascending: false }),
       ]);
-      if (factionResult.error) throw new Error(`Facciones: ${factionResult.error.message}`);
+      if (armyResult.error) {
+        const armyError = armyResult.error;
+        const denied = armyError.code === "42501" ||
+          /row.level security|permission denied|not allowed|policy/i.test(armyError.message);
+        if (denied) {
+          throw new Error(
+            "Supabase denegó la lectura de los ejércitos por permisos o RLS. Añade una política SELECT para el rol anon (esta página es pública) o revisa los permisos de la tabla.",
+          );
+        }
+        throw new Error(`No se pudieron cargar los ejércitos: ${armyError.message}`);
+      }
       if (cardResult.error) throw new Error(`Cartas: ${cardResult.error.message}`);
       if (listResult.error) throw new Error(`Listas guardadas: ${listResult.error.message}`);
-      setFactions((factionResult.data ?? []) as Faction[]);
+      setArmies((armyResult.data ?? []) as Army[]);
       setCards((cardResult.data ?? []) as Card[]);
       setSavedLists((listResult.data ?? []) as ArmyRow[]);
-      setFactionSlug((previous) => previous || (factionResult.data?.[0]?.slug ?? ""));
+      setFactionSlug((previous) => previous || (armyResult.data?.[0]?.slug ?? ""));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "No se pudo cargar el creador de listas.");
     } finally {
@@ -164,7 +175,7 @@ export default function ListsPage() {
   const upgradeChoices = cards.filter((card) => card.tipo_carta === "mejora");
   const commandChoices = cards.filter((card) => card.tipo_carta === "mando" && (!card.faccion || allowedFactionSlugs.includes(card.faccion)));
   const selectedCard = cards.find((card) => card.id === selectedCardId);
-  const selectedCardFaction = factions.find((faction) => faction.slug === selectedCard?.faccion);
+  const selectedCardFaction = armies.find((army) => army.slug === selectedCard?.faccion);
 
   function addUnit() {
     const card = cards.find((item) => item.id === selectedCardId);
@@ -240,8 +251,8 @@ export default function ListsPage() {
       const factionIsAlly = alliedSlugs.includes(card.faccion);
       const cardAllowsAlly = !Array.isArray(declaredAllies) || declaredAllies.length === 0 || declaredAllies.includes(factionSlug);
       if (factionIsAlly && cardAllowsAlly) continue;
-      const allyFaction = factions.find((item) => item.slug === card.faccion);
-      warnings.push(`${unit.nombre} (${allyFaction?.nombre ?? card.faccion}) no tiene una alianza válida con ${mainFaction?.nombre ?? "este ejército"}.`);
+      const allyFaction = armies.find((item) => item.slug === card.faccion);
+      warnings.push(`${unit.nombre} (${allyFaction?.nombre ?? card.faccion}) no tiene una alianza válida con ${mainArmy?.nombre ?? "este ejército"}.`);
     }
     return warnings;
   }
@@ -251,7 +262,7 @@ export default function ListsPage() {
 
   function listText() {
     const lines = [
-      `${name} — ${mainFaction?.nombre ?? "Ejército"} (${mode}, ${totalPoints}/${basePoints}+${margin} pt)`,
+      `${name} — ${mainArmy?.nombre ?? "Ejército"} (${mode}, ${totalPoints}/${basePoints}+${margin} pt)`,
       "",
       "UNIDADES",
       ...units.map((unit) => `- ${unit.nombre} (${CATEGORY_LABELS[unit.categoria]}): ${unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0)} pt${unit.mejoras.length ? `; mejoras: ${unit.mejoras.map((upgrade) => upgrade.nombre).join(", ")}` : ""}`),
@@ -384,7 +395,7 @@ export default function ListsPage() {
     }
   }
 
-  if (loading) return <SiteShell><main className="mx-auto max-w-7xl px-6 py-12 text-[#aaa18e]">Cargando facciones y cartas...</main></SiteShell>;
+  if (loading) return <SiteShell><main className="mx-auto max-w-7xl px-6 py-12 text-[#aaa18e]">Cargando ejércitos y cartas...</main></SiteShell>;
 
   return (
     <SiteShell>
@@ -398,10 +409,18 @@ export default function ListsPage() {
 
         <section className="mt-7 grid gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-5 md:grid-cols-2 xl:grid-cols-5">
           <label className="text-sm text-[#c8bea9] xl:col-span-2">Nombre de la lista<input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} /></label>
-          <label className="text-sm text-[#c8bea9]">Ejército principal<select value={factionSlug} onChange={(e) => setFactionSlug(e.target.value)} className={inputClass}><option value="">Selecciona un ejército</option>{factions.map((faction) => <option key={faction.id} value={faction.slug}>{faction.nombre} · {faction.bando}</option>)}</select></label>
+          <div className="relative text-sm text-[#c8bea9]">
+            <p id="army-picker-label">Ejército principal</p>
+            <button type="button" aria-labelledby="army-picker-label" aria-expanded={factionPickerOpen} onClick={() => setFactionPickerOpen((open) => !open)} className={`${inputClass} flex items-center gap-3 text-left`}>
+              {armyIcon(mainArmy)}
+              <span className="min-w-0 flex-1 truncate">{mainArmy ? `${mainArmy.nombre} · ${mainArmy.bando}` : "Selecciona un ejército"}</span>
+              <span aria-hidden>▾</span>
+            </button>
+            {factionPickerOpen && <ul className="absolute left-0 right-0 z-30 mt-1 max-h-64 overflow-auto border border-[#a58b55]/50 bg-[#11110f] shadow-xl">{armies.map((army) => <li key={army.id}><button type="button" aria-pressed={army.slug === factionSlug} onClick={() => { setFactionSlug(army.slug); setFactionPickerOpen(false); }} className={`flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-[#29261f] ${army.slug === factionSlug ? "text-[#e2c47e]" : "text-[#c8bea9]"}`}>{armyIcon(army)}<span className="min-w-0 flex-1 truncate">{army.nombre}</span><span className="text-xs uppercase text-[#a58b55]">{army.bando}</span></button></li>)}</ul>}
+          </div>
           <label className="text-sm text-[#c8bea9]">Modo<select value={mode} onChange={(e) => setMode(e.target.value as Mode)} className={inputClass}><option value="escaramuza">Escaramuza · 500 pt</option><option value="batalla">Batalla · 800 pt</option></select></label>
           <label className="text-sm text-[#c8bea9]">Margen de puntos<input type="number" min="0" step="1" value={margin} onChange={(e) => setMargin(Math.floor(Math.max(0, Number(e.target.value) || 0)))} className={inputClass} /></label>
-          <div className="flex items-center gap-3 text-sm text-[#c8bea9] md:col-span-2 xl:col-span-5">{factionIcon(mainFaction)}<span>{mainFaction ? `${mainFaction.nombre} · ${mainFaction.bando}` : "Selecciona una facción"}</span><span className="ml-auto font-serif text-lg text-[#e2c47e]">{totalPoints} / {basePoints}{margin ? ` (+${margin})` : ""} pt</span></div>
+          <div className="flex items-center gap-3 text-sm text-[#c8bea9] md:col-span-2 xl:col-span-5"><span>{mainArmy ? `Ejército elegido: ${mainArmy.nombre}` : "Selecciona un ejército para filtrar unidades"}</span><span className="ml-auto font-serif text-lg text-[#e2c47e]">{totalPoints} / {basePoints}{margin ? ` (+${margin})` : ""} pt</span></div>
         </section>
 
         <section className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
@@ -409,19 +428,19 @@ export default function ListsPage() {
             <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
               <h2 className="font-serif text-2xl text-[#e5d4ad]">Unidades</h2>
               <div className="mt-4 flex flex-wrap items-end gap-3">
-                <label className="min-w-[220px] flex-1 text-sm text-[#c8bea9]">Añadir unidad<select value={selectedCardId} onChange={(e) => setSelectedCardId(e.target.value)} className={inputClass}><option value="">Selecciona una carta de unidad</option>{unitChoices.map((card) => <option key={card.id} value={card.id}>{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""} · {CATEGORY_LABELS[card.datos.categoria as Category]} · {card.puntos} pt{card.faccion ? ` · ${factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion}` : " · Común"}</option>)}</select></label>
+                <label className="min-w-[220px] flex-1 text-sm text-[#c8bea9]">Añadir unidad<select value={selectedCardId} onChange={(e) => setSelectedCardId(e.target.value)} className={inputClass}><option value="">Selecciona una carta de unidad</option>{unitChoices.map((card) => <option key={card.id} value={card.id}>{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""} · {CATEGORY_LABELS[card.datos.categoria as Category]} · {card.puntos} pt{card.faccion ? ` · ${armies.find((army) => army.slug === card.faccion)?.nombre ?? card.faccion}` : " · Común"}</option>)}</select></label>
                 <button type="button" onClick={addUnit} disabled={!selectedCard} className="bg-[#c5a96b] px-5 py-3 text-sm font-semibold uppercase tracking-widest text-[#11110f] disabled:opacity-50">Añadir</button>
-                {selectedCardFaction && <span className="flex items-center gap-2 text-sm text-[#aaa18e]">{factionIcon(selectedCardFaction)}{selectedCardFaction.nombre}</span>}
+                {selectedCardFaction && <span className="flex items-center gap-2 text-sm text-[#aaa18e]">{armyIcon(selectedCardFaction)}{selectedCardFaction.nombre}</span>}
               </div>
-              <label className="mt-4 flex items-center gap-2 text-xs text-[#aaa18e]"><input type="checkbox" checked={showAllFactions} onChange={(e) => setShowAllFactions(e.target.checked)} />Incluir cartas de facciones no aliadas (se mostrarán avisos)</label>
+              <label className="mt-4 flex items-center gap-2 text-xs text-[#aaa18e]"><input type="checkbox" checked={showAllFactions} onChange={(e) => setShowAllFactions(e.target.checked)} />Incluir cartas de ejércitos no aliados (se mostrarán avisos)</label>
               {units.length ? <ul className="mt-5 space-y-3">{units.map((unit, index) => {
                 const card = cards.find((item) => item.id === unit.carta_id);
-                const sourceFaction = factions.find((faction) => faction.slug === card?.faccion);
+                const sourceFaction = armies.find((army) => army.slug === card?.faccion);
                 const slots = Array.isArray(card?.datos.ranuras_mejora) ? card.datos.ranuras_mejora : [];
                 const compatible = upgradeChoices.filter((upgrade) => typeof upgrade.datos.tipo_mejora === "string" && slots.includes(upgrade.datos.tipo_mejora) && !unit.mejoras.some((chosen) => chosen.carta_id === upgrade.id));
                 const unitTotal = unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
                 return <li key={`${unit.carta_id}-${index}`} className="border border-[#a58b55]/20 bg-[#11110f] p-4">
-                  <div className="flex flex-wrap items-center gap-3">{factionIcon(sourceFaction)}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{slots.length} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
+                  <div className="flex flex-wrap items-center gap-3">{armyIcon(sourceFaction)}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{slots.length} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
                   {unit.mejoras.map((upgrade) => <div key={upgrade.carta_id} className="ml-10 mt-2 flex items-center gap-3 text-sm text-[#c8bea9]"><span className="flex-1">↳ {upgrade.nombre} ({upgrade.tipo_mejora}, {upgrade.puntos} pt)</span><button type="button" onClick={() => removeUpgrade(index, upgrade.carta_id)} className="text-red-300">Quitar</button></div>)}
                   {slots.length > unit.mejoras.length && <div className="ml-10 mt-3 flex flex-wrap gap-2"><select aria-label={`Mejora para ${unit.nombre}`} value={selectedUpgradeIds[unit.carta_id] ?? ""} onChange={(e) => setSelectedUpgradeIds({ ...selectedUpgradeIds, [unit.carta_id]: e.target.value })} className="min-w-[200px] flex-1 border border-[#a58b55]/30 bg-[#1a1915] px-3 py-2 text-sm"><option value="">Mejora compatible...</option>{compatible.map((upgrade) => <option key={upgrade.id} value={upgrade.id}>{upgrade.nombre} · {String(upgrade.datos.tipo_mejora)} · {upgrade.puntos} pt</option>)}</select><button type="button" onClick={() => addUpgrade(index)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Equipar</button></div>}
                 </li>;
@@ -434,7 +453,7 @@ export default function ListsPage() {
                 const eligible = commandChoices.filter((card) => Number(card.datos.prioridad) === slot.prioridad && (!card.es_unica && !card.nombre.includes("*") || !deck.some((other, otherIndex) => otherIndex !== index && other.carta_id === card.id)));
                 const selected = cards.find((card) => card.id === slot.carta_id);
                 return <label key={index} className="text-sm text-[#c8bea9]">Prioridad {slot.prioridad} · ranura {deck.slice(0, index + 1).filter((item) => item.prioridad === slot.prioridad).length}
-                  <span className="mt-1 flex items-center gap-2">{selected && factionIcon(factions.find((faction) => faction.slug === selected.faccion))}<select value={slot.carta_id} onChange={(e) => updateDeck(index, e.target.value)} className="min-w-0 flex-1 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2"><option value="">Selecciona carta de mando</option>{eligible.map((card) => <option key={card.id} value={card.id}>{card.nombre} · {String(card.datos.ambito ?? "")}</option>)}</select></span>
+                  <span className="mt-1 flex items-center gap-2">{selected && armyIcon(armies.find((army) => army.slug === selected.faccion))}<select value={slot.carta_id} onChange={(e) => updateDeck(index, e.target.value)} className="min-w-0 flex-1 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2"><option value="">Selecciona carta de mando</option>{eligible.map((card) => <option key={card.id} value={card.id}>{card.nombre} · {String(card.datos.ambito ?? "")}</option>)}</select></span>
                 </label>;
               })}</div>
               <div className="mt-4 flex flex-wrap gap-3 text-xs">{[1, 2, 3, 4].map((priority) => <span key={priority} className={`border px-3 py-2 ${priorityCounts[priority] === (priority === 4 ? 1 : 2) ? "border-green-500/30 text-green-300" : "border-[#a58b55]/30 text-[#d5b875]"}`}>Prioridad {priority}: {priorityCounts[priority]}/{priority === 4 ? 1 : 2}</span>)}</div>
@@ -455,7 +474,7 @@ export default function ListsPage() {
                 return <li key={category} className={`flex justify-between border px-3 py-2 text-sm ${valid ? "border-green-500/20 text-[#c8bea9]" : "border-[#d5b875]/40 text-[#e2c47e]"}`}><span>{CATEGORY_LABELS[category]}</span><span>{count} / {limit.min}-{limit.max} {valid ? "✓" : "!"}</span></li>;
               })}</ul>
               <h3 className="mt-5 text-sm font-semibold text-[#d5b875]">Alianzas</h3>
-              <p className="mt-1 text-xs text-[#817967]">{mainFaction?.nombre ?? "Elige un ejército"} permite: {alliedSlugs.map((slug) => factions.find((f) => f.slug === slug)?.nombre ?? slug).join(", ") || "ningún aliado"}</p>
+              <p className="mt-1 text-xs text-[#817967]">{mainArmy?.nombre ?? "Elige un ejército"} permite: {alliedSlugs.map((slug) => armies.find((army) => army.slug === slug)?.nombre ?? slug).join(", ") || "ningún aliado"}</p>
               {visibleAllianceWarnings.map((warning, index) => <p key={index} className="mt-2 border border-amber-500/20 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">Aviso: {warning} La lista se puede editar, pero revisa la alianza.</p>)}
               {notice && <p className="mt-3 text-sm text-[#e2c47e]">{notice}</p>}
             </section>

@@ -3,11 +3,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { getSupabaseClient } from "@/lib/supabase";
-import { BlogTab, CardsTab, FactionsTab, SavedListsTab } from "./_components";
+import { ArmiesTab, BlogTab, CardsTab, SavedListsTab } from "./_components";
 
-type Tab = "facciones" | "cartas" | "blog" | "listas";
+type Tab = "ejercitos" | "cartas" | "blog" | "listas";
 const tabs: Array<{ id: Tab; label: string }> = [
-  { id: "facciones", label: "Ejércitos" },
+  { id: "ejercitos", label: "Ejércitos" },
   { id: "cartas", label: "Cartas" },
   { id: "blog", label: "Blog" },
   { id: "listas", label: "Listas" },
@@ -30,7 +30,14 @@ export default function AdminPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState<Tab>("facciones");
+  const [activeTab, setActiveTab] = useState<Tab>("ejercitos");
+
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      const requestedTab = new URLSearchParams(window.location.search).get("tab");
+      if (requestedTab === "cartas") setActiveTab("cartas");
+    });
+  }, []);
 
   useEffect(() => {
     if (!supabase) return;
@@ -104,7 +111,7 @@ export default function AdminPage() {
             <nav aria-label="Secciones de administración" className="mb-8 flex flex-wrap gap-2 border-b border-[#a58b55]/25 pb-3">
               {tabs.map((tab) => <button key={tab.id} type="button" aria-current={activeTab === tab.id ? "page" : undefined} onClick={() => setActiveTab(tab.id)} className={`border px-5 py-3 text-sm uppercase tracking-wider transition ${activeTab === tab.id ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/30 text-[#c8bea9] hover:border-[#c5a96b]"}`}>{tab.label}</button>)}
             </nav>
-            {activeTab === "facciones" && <FactionsTab supabase={supabase} />}
+            {activeTab === "ejercitos" && <ArmiesTab supabase={supabase} />}
             {activeTab === "cartas" && <CardsTab supabase={supabase} />}
             {activeTab === "blog" && <BlogTab supabase={supabase} />}
             {activeTab === "listas" && <SavedListsTab supabase={supabase} />}

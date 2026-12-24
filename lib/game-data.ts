@@ -9,12 +9,13 @@ export const CARD_TYPES = [
 export type CardType = (typeof CARD_TYPES)[number];
 export type Category = "comandante" | "basica" | "especial" | "apoyo" | "pesada";
 
-export type Faction = {
+export type Army = {
   id: string;
   nombre: string;
   slug: string;
   bando: "luz" | "oscuridad";
   icono_url: string | null;
+  imagen_portada_url: string | null;
   color_hex: string | null;
   descripcion: string | null;
   aliados: string[] | null;

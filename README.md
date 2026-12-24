@@ -4,18 +4,20 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 Define `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` en `.env.local` (usa la clave `anon`/publishable, nunca una clave `service_role`). El cliente de Supabase se comparte desde `lib/supabase.ts`.
 
-La ruta `/admin` requiere inicio de sesión con correo y contraseña de Supabase Auth. Incluye pestañas para gestionar `facciones`, `cartas`, `entradas_blog` y las marcas de listas guardadas en `ejercitos`. El catálogo `/cartas`, el blog `/blog` y el creador `/listas` consultan esas mismas tablas.
+La ruta `/admin` requiere inicio de sesión con correo y contraseña de Supabase Auth. Incluye pestañas para gestionar ejércitos (tabla `facciones`), cartas, entradas del blog y las marcas de listas guardadas en `ejercitos`. La consulta pública `/ejercitos`, el catálogo `/cartas`, el blog `/blog` y el creador `/listas` consultan esas mismas tablas.
 
 El proyecto espera el esquema activo:
 
-- `facciones`: `id`, `nombre`, `slug`, `bando` (`luz`/`oscuridad`), `icono_url`, `color_hex`, `descripcion`, `aliados` (`text[]`).
+- `facciones`: `id`, `nombre`, `slug`, `bando` (`luz`/`oscuridad`), `icono_url`, `imagen_portada_url`, `color_hex`, `descripcion`, `aliados` (`text[]`).
 - `cartas`: `id`, `nombre`, `es_unica`, `tipo_carta` (`unidad`, `mejora`, `mando`, `batalla_escaramuza`, `defecto`), `faccion` (slug o `null`), `puntos`, `imagen_url`, `reglas_texto`, `datos` (`jsonb`).
 - `entradas_blog`: `id`, `titulo`, `slug`, `resumen`, `contenido`, `imagen_url`, `publicado`, `created_at`.
 - `ejercitos`: `id`, `nombre`, `modo`, `faccion`, `limite_puntos`, `contenido` (`jsonb`). Las marcas `es_oficial` y `es_destacada` se almacenan dentro de ese JSONB, sin columnas adicionales.
 
-Los campos de `cartas.datos` siguen las estructuras compartidas para cada tipo; en unidades, `categoria` y `ranuras_mejora` alimentan las validaciones del creador de listas. Los slugs guardados en `facciones.aliados` delimitan las alianzas admitidas.
+Los campos de `cartas.datos` siguen las estructuras compartidas para cada tipo; en unidades, `categoria` y `ranuras_mejora` alimentan las validaciones del creador de listas. Los slugs guardados en `facciones.aliados` delimitan las alianzas admitidas entre ejércitos.
 
-Crea el bucket público `imagenes-cartas` para que las imágenes puedan tener URL pública. Activa RLS en las tablas: lectura pública para el catálogo, las facciones y las entradas publicadas; escritura de `facciones`, `cartas`, `entradas_blog` y `storage.objects` reservada a administradores (por ejemplo, con el claim de `app_metadata` `role = 'admin'`). La autenticación visual no sustituye a RLS.
+Para almacenar las portadas de ejércitos, aplica la migración `supabase/migrations/20261224160000_add_faction_cover.sql` (añade `imagen_portada_url` a `public.facciones`). Los slugs se generan automáticamente al crear un ejército y se conservan al editarlo para no romper las referencias de cartas y listas.
+
+Crea el bucket público `imagenes-cartas` para que las imágenes puedan tener URL pública. Activa RLS en las tablas: lectura pública para el catálogo, los ejércitos y las entradas publicadas; escritura de `facciones`, `cartas`, `entradas_blog` y `storage.objects` reservada a administradores (por ejemplo, con el claim de `app_metadata` `role = 'admin'`). La autenticación visual no sustituye a RLS.
 
 El creador de listas usa el cliente público para leer, insertar, editar y borrar filas en `ejercitos`; sus políticas RLS deben permitir esas operaciones al público previsto. El esquema actual no guarda propietario/usuario, así que las políticas públicas de edición o borrado permitirían modificar listas de otros usuarios. Si las listas no deben ser compartidas, añade un propietario autenticado al esquema y limita las políticas a ese usuario; no abras escrituras públicas accidentalmente. Las marcas de oficial/destacada también deben estar protegidas por las políticas administrativas.
 

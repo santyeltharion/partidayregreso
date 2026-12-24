@@ -5,24 +5,30 @@ import Image from "next/image";
 const sections = [
   {
     number: "01",
+    name: "Ejércitos",
+    description: "Descubre los ejércitos de la Tierra Media.",
+    href: "/ejercitos",
+  },
+  {
+    number: "02",
     name: "Cartas",
     description: "Consulta el catálogo de unidades, mejoras y mandos.",
     href: "/cartas",
   },
   {
-    number: "02",
+    number: "03",
     name: "Listas",
     description: "Construye tu ejército y prepara la estrategia.",
     href: "/listas",
   },
   {
-    number: "03",
+    number: "04",
     name: "Blog",
     description: "Historias, novedades y consejos de la comunidad.",
     href: "/blog",
   },
   {
-    number: "04",
+    number: "05",
     name: "Administración",
     description: "Gestiona ejércitos, cartas y publicaciones.",
     href: "/admin",
@@ -49,6 +55,7 @@ export default function Home() {
           </Link>
 
           <div className="flex gap-5 text-sm text-[#c8bea9] md:gap-8">
+            <Link href="/ejercitos">Ejércitos</Link>
             <Link href="/cartas">Cartas</Link>
             <Link href="/listas">Listas</Link>
             <Link href="/blog">Blog</Link>
@@ -119,7 +126,7 @@ export default function Home() {
 
         </div>
 
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
 
           {sections.map((section) => (
             <a
