@@ -1,0 +1,562 @@
+"use client";
+
+import Image from "next/image";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  CARD_TYPE_LABELS,
+  CARD_TYPES,
+  type Card,
+  type CardType,
+  type Faction,
+  type ListContent,
+  slugify,
+} from "@/lib/game-data";
+
+type Props = { supabase: SupabaseClient };
+const bucketName = "imagenes-cartas";
+
+async function uploadImage(supabase: SupabaseClient, file: File, folder: string) {
+  if (!file.type.startsWith("image/")) throw new Error("Selecciona un archivo de imagen válido.");
+  if (file.size > 10 * 1024 * 1024) throw new Error("La imagen no puede superar los 10 MB.");
+  const extension = file.name.split(".").pop()?.replace(/[^a-zA-Z0-9]/g, "") || "img";
+  const path = `${folder}/${crypto.randomUUID()}.${extension}`;
+  const { error } = await supabase.storage.from(bucketName).upload(path, file, {
+    contentType: file.type,
+  });
+  if (error) throw new Error(`No se pudo subir la imagen: ${error.message}`);
+  return supabase.storage.from(bucketName).getPublicUrl(path).data.publicUrl;
+}
+
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : "Ha ocurrido un error inesperado.";
+}
+
+function useObjectUrl() {
+  const [url, setUrl] = useState<string | null>(null);
+  const choose = useCallback((selectedFile: File | null) => {
+    setUrl(selectedFile ? URL.createObjectURL(selectedFile) : null);
+  }, []);
+  useEffect(() => () => {
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
+  return { url, choose };
+}
+
+const fieldClass =
+  "mt-2 w-full border border-[#a58b55]/40 bg-[#11110f] px-4 py-3 text-[#eee6d5] outline-none focus:border-[#d5b875]";
+const buttonClass =
+  "bg-[#c5a96b] px-5 py-3 text-sm font-semibold uppercase tracking-widest text-[#11110f] transition hover:bg-[#d5b875] disabled:opacity-50";
+
+function Status({ error, success }: { error: string; success: string }) {
+  return (
+    <>
+      {error && <p role="alert" className="mb-5 border border-red-400/40 bg-red-950/30 px-4 py-3 text-red-200">{error}</p>}
+      {success && <p role="status" className="mb-5 border border-green-500/30 bg-green-950/20 px-4 py-3 text-green-200">{success}</p>}
+    </>
+  );
+}
+
+function IconPreview({ src, alt, color }: { src?: string | null; alt: string; color?: string | null }) {
+  return (
+    <span
+      className="inline-flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#a58b55]/40 bg-[#11110f]"
+      style={{ backgroundColor: color || undefined }}
+    >
+      {src ? <Image src={src} alt={alt} width={40} height={40} unoptimized className="h-full w-full object-contain p-1" /> : <span aria-hidden>✦</span>}
+    </span>
+  );
+}
+
+type FactionForm = Omit<Faction, "id">;
+const emptyFaction: FactionForm = {
+  nombre: "",
+  slug: "",
+  bando: "luz",
+  icono_url: "",
+  color_hex: "#b89b5e",
+  descripcion: "",
+  aliados: [],
+};
+
+export function FactionsTab({ supabase }: Props) {
+  const [factions, setFactions] = useState<Faction[]>([]);
+  const [form, setForm] = useState<FactionForm>(emptyFaction);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [iconFile, setIconFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [busy, setBusy] = useState(false);
+  const iconPreview = useObjectUrl();
+
+  const load = useCallback(async () => {
+    try {
+      const { data, error: loadError } = await supabase.from("facciones").select("*").order("nombre");
+      if (loadError) setError(`No se pudieron cargar las facciones: ${loadError.message}`);
+      else setFactions((data ?? []) as Faction[]);
+    } catch (loadError) {
+      setError(`No se pudieron cargar las facciones: ${messageOf(loadError)}`);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    void Promise.resolve().then(load);
+  }, [load]);
+
+  function edit(faction: Faction) {
+    setEditingId(faction.id);
+    setForm({
+      nombre: faction.nombre,
+      slug: faction.slug,
+      bando: faction.bando,
+      icono_url: faction.icono_url ?? "",
+      color_hex: faction.color_hex ?? "#b89b5e",
+      descripcion: faction.descripcion ?? "",
+      aliados: faction.aliados ?? [],
+    });
+    setIconFile(null);
+    iconPreview.choose(null);
+    setError("");
+    setSuccess("");
+  }
+
+  function reset() {
+    setEditingId(null);
+    setForm(emptyFaction);
+    setIconFile(null);
+    iconPreview.choose(null);
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    try {
+      const iconUrl = iconFile ? await uploadImage(supabase, iconFile, "facciones") : form.icono_url || null;
+      const payload = {
+        ...form,
+        nombre: form.nombre.trim(),
+        slug: slugify(form.slug || form.nombre),
+        bando: form.bando,
+        icono_url: iconUrl,
+        color_hex: form.color_hex || "#b89b5e",
+        descripcion: form.descripcion || null,
+        aliados: form.aliados,
+      };
+      const result = editingId
+        ? await supabase.from("facciones").update(payload).eq("id", editingId)
+        : await supabase.from("facciones").insert(payload);
+      if (result.error) throw new Error(result.error.message);
+      reset();
+      setSuccess(editingId ? "Ejército actualizado." : "Ejército creado.");
+      await load();
+    } catch (saveError) {
+      setError(`No se pudo guardar el ejército: ${messageOf(saveError)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(faction: Faction) {
+    if (!window.confirm(`¿Borrar el ejército ${faction.nombre}?`)) return;
+    setError("");
+    try {
+      const { error: deleteError } = await supabase.from("facciones").delete().eq("id", faction.id);
+      if (deleteError) setError(`No se pudo borrar: ${deleteError.message}`);
+      else {
+        if (editingId === faction.id) reset();
+        setSuccess("Ejército borrado.");
+        await load();
+      }
+    } catch (deleteError) {
+      setError(`No se pudo borrar el ejército: ${messageOf(deleteError)}`);
+    }
+  }
+
+  return (
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(300px,0.8fr)_minmax(0,1.2fr)]">
+      <section className="border border-[#a58b55]/30 bg-[#1a1915] p-6">
+        <h2 className="font-serif text-2xl text-[#e5d4ad]">{editingId ? "Editar ejército" : "Nuevo ejército"}</h2>
+        <form className="mt-5 space-y-4" onSubmit={save}>
+          <label className="block text-sm text-[#c8bea9]">Nombre<input required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value, slug: editingId ? form.slug : slugify(e.target.value) })} className={fieldClass} /></label>
+          <label className="block text-sm text-[#c8bea9]">Slug<input required value={form.slug} onChange={(e) => setForm({ ...form, slug: slugify(e.target.value) })} className={fieldClass} /></label>
+          <label className="block text-sm text-[#c8bea9]">Bando<select value={form.bando} onChange={(e) => setForm({ ...form, bando: e.target.value as Faction["bando"] })} className={fieldClass}><option value="luz">Luz</option><option value="oscuridad">Oscuridad</option></select></label>
+          <label className="block text-sm text-[#c8bea9]">URL del icono<input value={form.icono_url ?? ""} onChange={(e) => setForm({ ...form, icono_url: e.target.value })} className={fieldClass} /></label>
+          <label className="block text-sm text-[#c8bea9]">O subir icono<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setIconFile(file); iconPreview.choose(file); }} className={fieldClass} /></label>
+          <div className="flex items-center gap-3"><IconPreview src={iconPreview.url ?? form.icono_url} alt="Previsualización del icono" color={form.color_hex} /><span className="text-sm text-[#aaa18e]">Previsualización del ejército</span></div>
+          <label className="block text-sm text-[#c8bea9]">Color<input type="color" value={form.color_hex ?? "#b89b5e"} onChange={(e) => setForm({ ...form, color_hex: e.target.value })} className={`${fieldClass} h-12 p-1`} /></label>
+          <label className="block text-sm text-[#c8bea9]">Descripción<textarea rows={3} value={form.descripcion ?? ""} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} className={fieldClass} /></label>
+          <fieldset><legend className="text-sm text-[#c8bea9]">Ejércitos aliados permitidos</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">{factions.filter((f) => f.id !== editingId).map((faction) => <label key={faction.id} className="flex items-center gap-2 text-sm text-[#aaa18e]"><input type="checkbox" checked={form.aliados?.includes(faction.slug) ?? false} onChange={(e) => setForm({ ...form, aliados: e.target.checked ? [...(form.aliados ?? []), faction.slug] : (form.aliados ?? []).filter((slug) => slug !== faction.slug) })} />{faction.nombre}</label>)}</div></fieldset>
+          <div className="flex gap-3"><button disabled={busy} className={buttonClass}>{busy ? "Guardando..." : editingId ? "Guardar cambios" : "Crear ejército"}</button>{editingId && <button type="button" onClick={reset} className="border border-[#a58b55]/50 px-4">Cancelar</button>}</div>
+        </form>
+        <Status error={error} success={success} />
+      </section>
+      <section className="space-y-3">
+        <h2 className="mb-4 font-serif text-2xl text-[#e5d4ad]">Ejércitos ({factions.length})</h2>
+        {factions.map((faction) => <article key={faction.id} className="flex flex-wrap items-center gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-4"><IconPreview src={faction.icono_url} alt="" color={faction.color_hex} /><div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{faction.nombre}</h3><p className="text-xs text-[#a58b55]">{faction.slug} · {faction.bando}</p><p className="mt-1 text-sm text-[#aaa18e]">{faction.descripcion}</p></div><button onClick={() => edit(faction)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(faction)} className="text-red-300">Borrar</button></article>)}
+      </section>
+    </div>
+  );
+}
+
+type FieldKind = "text" | "number" | "boolean" | "select" | "textarea" | "list" | "json";
+type DataField = { key: string; label: string; kind: FieldKind; optional?: boolean; options?: string[] };
+const cardDataFields: Record<CardType, DataField[]> = {
+  unidad: [
+    { key: "categoria", label: "Categoría", kind: "select", options: ["comandante", "basica", "especial", "apoyo", "pesada"] },
+    { key: "tipo_unidad", label: "Tipo de unidad", kind: "text" },
+    { key: "palabras_clave", label: "Palabras clave (una por línea)", kind: "list" },
+    { key: "integrantes", label: "Integrantes", kind: "number" },
+    { key: "heridas", label: "Heridas", kind: "number" },
+    { key: "resistencia", label: "Resistencia", kind: "number", optional: true },
+    { key: "valor", label: "Valor", kind: "number" },
+    { key: "velocidad", label: "Velocidad", kind: "number" },
+    { key: "defensa", label: "Defensa", kind: "text" },
+    { key: "incrementos_ataque", label: "Incrementos de ataque", kind: "text" },
+    { key: "incrementos_defensa", label: "Incrementos de defensa", kind: "text" },
+    { key: "ranuras_mejora", label: "Ranuras de mejora (una por línea)", kind: "list" },
+    { key: "armas", label: "Armas (JSON)", kind: "json" },
+    { key: "peana_base", label: "Peana base", kind: "text" },
+    { key: "peanas_opcionales", label: "Peanas opcionales (una por línea)", kind: "list", optional: true },
+    { key: "aliados_de", label: "Aliados de (slugs, uno por línea)", kind: "list", optional: true },
+  ],
+  mejora: [
+    { key: "tipo_mejora", label: "Tipo de mejora", kind: "text" },
+    { key: "restricciones", label: "Restricciones", kind: "textarea" },
+    { key: "puede_agotar", label: "Puede agotar", kind: "boolean" },
+    { key: "tiene_ciclo", label: "Tiene ciclo", kind: "boolean" },
+    { key: "es_heroe", label: "Es héroe", kind: "boolean" },
+    { key: "heridas_extra", label: "Heridas extra", kind: "number", optional: true },
+    { key: "otorga_ranuras", label: "Ranuras otorgadas (una por línea)", kind: "list", optional: true },
+  ],
+  mando: [
+    { key: "prioridad", label: "Prioridad", kind: "select", options: ["1", "2", "3", "4"] },
+    { key: "ambito", label: "Ámbito", kind: "select", options: ["comun", "ejercito", "comandante", "acompanante"] },
+    { key: "comandante_asociado", label: "Comandante asociado", kind: "text", optional: true },
+    { key: "texto_ordenes", label: "Texto de órdenes", kind: "textarea" },
+    { key: "vuelve_a_mano", label: "Vuelve a la mano", kind: "boolean" },
+  ],
+  batalla_escaramuza: [
+    { key: "modo", label: "Modo", kind: "select", options: ["escaramuza", "batalla", "ambos"] },
+    { key: "subtipo", label: "Subtipo", kind: "select", options: ["mision", "condicion", "despliegue"] },
+    { key: "reglas_preparacion", label: "Reglas de preparación", kind: "textarea", optional: true },
+  ],
+  defecto: [{ key: "unidad_asociada", label: "Unidad asociada", kind: "text" }],
+};
+
+function emptyCardData(type: CardType) {
+  return Object.fromEntries(cardDataFields[type].filter((field) => !field.optional).map((field) => [
+    field.key,
+    field.kind === "boolean" ? false : field.kind === "list" ? [] : field.kind === "json" ? [] : field.kind === "number" ? 0 : field.options?.[0] ?? "",
+  ]));
+}
+
+function dataText(field: DataField, value: unknown) {
+  if (field.kind === "list") return Array.isArray(value) ? value.join("\n") : "";
+  if (field.kind === "json") return JSON.stringify(value ?? [], null, 2);
+  return value == null ? "" : String(value);
+}
+
+type CardForm = {
+  nombre: string;
+  es_unica: boolean;
+  tipo_carta: CardType;
+  faccion: string;
+  puntos: number;
+  imagen_url: string;
+  reglas_texto: string;
+  datos: Record<string, unknown>;
+};
+const emptyCard: CardForm = {
+  nombre: "",
+  es_unica: false,
+  tipo_carta: "unidad",
+  faccion: "",
+  puntos: 0,
+  imagen_url: "",
+  reglas_texto: "",
+  datos: emptyCardData("unidad"),
+};
+
+export function CardsTab({ supabase }: Props) {
+  const [cards, setCards] = useState<Card[]>([]);
+  const [factions, setFactions] = useState<Faction[]>([]);
+  const [form, setForm] = useState<CardForm>(emptyCard);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const imagePreview = useObjectUrl();
+
+  const load = useCallback(async () => {
+    try {
+      const [cardResult, factionResult] = await Promise.all([
+        supabase.from("cartas").select("id,nombre,es_unica,tipo_carta,faccion,puntos,imagen_url,reglas_texto,datos").order("nombre"),
+        supabase.from("facciones").select("id,nombre,slug,bando,icono_url,color_hex,descripcion,aliados").order("nombre"),
+      ]);
+      if (cardResult.error) setError(`No se pudieron cargar las cartas: ${cardResult.error.message}`);
+      else setCards((cardResult.data ?? []) as Card[]);
+      if (factionResult.error) setError(`No se pudieron cargar las facciones: ${factionResult.error.message}`);
+      else setFactions((factionResult.data ?? []) as Faction[]);
+    } catch (loadError) {
+      setError(`No se pudieron cargar las cartas: ${messageOf(loadError)}`);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    void Promise.resolve().then(load);
+  }, [load]);
+
+  const visibleCards = useMemo(() => cards.filter((card) =>
+    `${card.nombre} ${card.tipo_carta} ${card.faccion ?? ""}`.toLowerCase().includes(query.toLowerCase()),
+  ), [cards, query]);
+
+  function reset() {
+    setEditingId(null);
+    setForm(emptyCard);
+    setDrafts({});
+    setImageFile(null);
+    imagePreview.choose(null);
+  }
+
+  function edit(card: Card) {
+    const type = CARD_TYPES.includes(card.tipo_carta) ? card.tipo_carta : "unidad";
+    setEditingId(card.id);
+    setForm({ nombre: card.nombre, es_unica: card.es_unica, tipo_carta: type, faccion: card.faccion ?? "", puntos: card.puntos, imagen_url: card.imagen_url ?? "", reglas_texto: card.reglas_texto ?? "", datos: { ...emptyCardData(type), ...card.datos } });
+    setDrafts(Object.fromEntries(cardDataFields[type].map((field) => [field.key, dataText(field, card.datos?.[field.key])])));
+    setImageFile(null);
+    imagePreview.choose(null);
+    setError("");
+    setSuccess("");
+  }
+
+  function changeType(type: CardType) {
+    setForm({ ...form, tipo_carta: type, datos: emptyCardData(type) });
+    setDrafts({});
+  }
+
+  function updateField(field: DataField, value: unknown) {
+    setForm({ ...form, datos: { ...form.datos, [field.key]: value } });
+  }
+
+  function parseData() {
+    const parsed: Record<string, unknown> = {};
+    for (const field of cardDataFields[form.tipo_carta]) {
+      const draft = drafts[field.key];
+      if (field.kind === "list") {
+        const values = (draft ?? dataText(field, form.datos[field.key])).split("\n").map((item) => item.trim()).filter(Boolean);
+        if (values.length || !field.optional) parsed[field.key] = values;
+      } else if (field.kind === "json") {
+        const text = draft ?? dataText(field, form.datos[field.key]);
+        if (!text.trim() && field.optional) continue;
+        try {
+          parsed[field.key] = JSON.parse(text || "[]");
+        } catch {
+          throw new Error(`El campo «${field.label}» debe ser JSON válido.`);
+        }
+      } else {
+        const value = form.datos[field.key];
+        if (field.optional && (value === "" || value == null)) continue;
+        parsed[field.key] = field.kind === "number" ? Number(value || 0) : value;
+      }
+    }
+    return parsed;
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    let uploadedPath: string | null = null;
+    try {
+      const datos = parseData();
+      let imagen_url = form.imagen_url || null;
+      if (imageFile) {
+        imagen_url = await uploadImage(supabase, imageFile, "cartas");
+        uploadedPath = new URL(imagen_url).pathname.split(`/${bucketName}/`)[1] ?? null;
+      }
+      const payload = { nombre: form.nombre.trim(), es_unica: form.es_unica, tipo_carta: form.tipo_carta, faccion: form.faccion || null, puntos: Number(form.puntos), imagen_url, reglas_texto: form.reglas_texto || null, datos };
+      const result = editingId
+        ? await supabase.from("cartas").update(payload).eq("id", editingId)
+        : await supabase.from("cartas").insert(payload);
+      if (result.error) {
+        if (uploadedPath) {
+          const { error: cleanupError } = await supabase.storage.from(bucketName).remove([decodeURIComponent(uploadedPath)]);
+          if (cleanupError) throw new Error(`${result.error.message}. Tampoco se pudo limpiar la imagen: ${cleanupError.message}`);
+        }
+        throw new Error(result.error.message);
+      }
+      const wasEditing = Boolean(editingId);
+      reset();
+      setSuccess(wasEditing ? "Carta actualizada." : "Carta creada.");
+      await load();
+    } catch (saveError) {
+      setError(`No se pudo guardar la carta: ${messageOf(saveError)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(card: Card) {
+    if (!window.confirm(`¿Borrar la carta ${card.nombre}?`)) return;
+    try {
+      const { error: deleteError } = await supabase.from("cartas").delete().eq("id", card.id);
+      if (deleteError) setError(`No se pudo borrar: ${deleteError.message}`);
+      else {
+        if (editingId === card.id) reset();
+        setSuccess("Carta borrada.");
+        await load();
+      }
+    } catch (deleteError) {
+      setError(`No se pudo borrar la carta: ${messageOf(deleteError)}`);
+    }
+  }
+
+  return (
+    <div className="grid items-start gap-8 xl:grid-cols-[minmax(340px,0.9fr)_minmax(0,1.1fr)]">
+      <section className="border border-[#a58b55]/30 bg-[#1a1915] p-6">
+        <h2 className="font-serif text-2xl text-[#e5d4ad]">{editingId ? "Editar carta" : "Crear carta"}</h2>
+        <form onSubmit={save} className="mt-5 space-y-4">
+          <label className="block text-sm text-[#c8bea9]">Nombre<input required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={fieldClass} /></label>
+          <label className="flex items-center gap-3 text-sm text-[#c8bea9]"><input type="checkbox" checked={form.es_unica} onChange={(e) => setForm({ ...form, es_unica: e.target.checked })} />Carta única (*).</label>
+          <label className="block text-sm text-[#c8bea9]">Tipo de carta<select value={form.tipo_carta} onChange={(e) => changeType(e.target.value as CardType)} className={fieldClass}>{CARD_TYPES.map((type) => <option key={type} value={type}>{CARD_TYPE_LABELS[type]}</option>)}</select></label>
+          <label className="block text-sm text-[#c8bea9]">Ejército<select value={form.faccion} onChange={(e) => setForm({ ...form, faccion: e.target.value })} className={fieldClass}><option value="">Común / Sin ejército</option>{factions.map((faction) => <option key={faction.id} value={faction.slug}>{faction.nombre}</option>)}</select></label>
+          {form.faccion && factions.find((f) => f.slug === form.faccion) && <div className="flex items-center gap-2 text-sm text-[#aaa18e]"><IconPreview src={factions.find((f) => f.slug === form.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === form.faccion)?.color_hex} />{factions.find((f) => f.slug === form.faccion)?.nombre}</div>}
+          <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>
+          <label className="block text-sm text-[#c8bea9]">Imagen URL<input value={form.imagen_url} onChange={(e) => setForm({ ...form, imagen_url: e.target.value })} className={fieldClass} /></label>
+          <label className="block text-sm text-[#c8bea9]">Subir imagen<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); imagePreview.choose(file); }} className={fieldClass} /></label>
+          {(imagePreview.url || form.imagen_url) && <Image src={imagePreview.url ?? form.imagen_url} alt="Previsualización de la carta" width={240} height={160} unoptimized className="max-h-40 w-full object-contain bg-[#11110f]" />}
+          <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>
+          <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
+            {cardDataFields[form.tipo_carta].map((field) => <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{field.options?.map((option) => <option key={option} value={option}>{option}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
+          </fieldset>
+          <div className="flex gap-3"><button disabled={busy} className={buttonClass}>{busy ? "Guardando..." : editingId ? "Guardar cambios" : "Crear carta"}</button>{editingId && <button type="button" onClick={reset} className="border border-[#a58b55]/50 px-4">Cancelar</button>}</div>
+        </form>
+        <Status error={error} success={success} />
+      </section>
+      <section>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl text-[#e5d4ad]">Cartas ({cards.length})</h2><input placeholder="Buscar cartas..." value={query} onChange={(e) => setQuery(e.target.value)} className="border border-[#a58b55]/40 bg-[#11110f] px-3 py-2" /></div>
+        <div className="space-y-3">{visibleCards.map((card) => <article key={card.id} className="flex items-center gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-4">{card.imagen_url ? <Image src={card.imagen_url} alt="" width={56} height={72} unoptimized className="h-[72px] w-14 object-contain bg-[#11110f]" /> : <IconPreview src={factions.find((f) => f.slug === card.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === card.faccion)?.color_hex} />}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p></div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button></article>)}</div>
+        <Status error={error} success={success} />
+      </section>
+    </div>
+  );
+}
+
+type BlogPost = { id: string; titulo: string; slug: string; resumen: string | null; contenido: string; imagen_url: string | null; publicado: boolean };
+const emptyPost: Omit<BlogPost, "id"> = { titulo: "", slug: "", resumen: "", contenido: "", imagen_url: "", publicado: false };
+
+export function BlogTab({ supabase }: Props) {
+  const [posts, setPosts] = useState<BlogPost[]>([]);
+  const [form, setForm] = useState(emptyPost);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [busy, setBusy] = useState(false);
+  const imagePreview = useObjectUrl();
+  const load = useCallback(async () => {
+    try {
+      const { data, error: loadError } = await supabase.from("entradas_blog").select("*").order("created_at", { ascending: false });
+      if (loadError) setError(`No se pudieron cargar las entradas: ${loadError.message}`);
+      else setPosts((data ?? []) as BlogPost[]);
+    } catch (loadError) {
+      setError(`No se pudieron cargar las entradas: ${messageOf(loadError)}`);
+    }
+  }, [supabase]);
+  useEffect(() => { void Promise.resolve().then(load); }, [load]);
+
+  function edit(post: BlogPost) {
+    setEditingId(post.id);
+    setForm({ titulo: post.titulo, slug: post.slug, resumen: post.resumen ?? "", contenido: post.contenido, imagen_url: post.imagen_url ?? "", publicado: post.publicado });
+    setImageFile(null);
+    imagePreview.choose(null);
+    setError("");
+    setSuccess("");
+  }
+  function reset() { setEditingId(null); setForm(emptyPost); setImageFile(null); imagePreview.choose(null); }
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError(""); setSuccess("");
+    try {
+      const imagen_url = imageFile ? await uploadImage(supabase, imageFile, "blog") : form.imagen_url || null;
+      const payload = { ...form, titulo: form.titulo.trim(), slug: slugify(form.slug || form.titulo), resumen: form.resumen || null, contenido: form.contenido.trim(), imagen_url };
+      const result = editingId ? await supabase.from("entradas_blog").update(payload).eq("id", editingId) : await supabase.from("entradas_blog").insert(payload);
+      if (result.error) throw new Error(result.error.message);
+      const edited = Boolean(editingId); reset(); setSuccess(edited ? "Entrada actualizada." : "Entrada creada."); await load();
+    } catch (saveError) { setError(`No se pudo guardar la entrada: ${messageOf(saveError)}`); }
+    finally { setBusy(false); }
+  }
+  async function remove(post: BlogPost) {
+    if (!window.confirm(`¿Borrar la entrada «${post.titulo}»?`)) return;
+    try {
+      const { error: deleteError } = await supabase.from("entradas_blog").delete().eq("id", post.id);
+      if (deleteError) setError(`No se pudo borrar: ${deleteError.message}`);
+      else { if (editingId === post.id) reset(); setSuccess("Entrada borrada."); await load(); }
+    } catch (deleteError) {
+      setError(`No se pudo borrar la entrada: ${messageOf(deleteError)}`);
+    }
+  }
+
+  return (
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(300px,0.8fr)_minmax(0,1.2fr)]">
+      <section className="border border-[#a58b55]/30 bg-[#1a1915] p-6"><h2 className="font-serif text-2xl text-[#e5d4ad]">{editingId ? "Editar entrada" : "Nueva entrada"}</h2><form onSubmit={save} className="mt-5 space-y-4">
+        <label className="block text-sm text-[#c8bea9]">Título<input required value={form.titulo} onChange={(e) => setForm({ ...form, titulo: e.target.value, slug: editingId ? form.slug : slugify(e.target.value) })} className={fieldClass} /></label>
+        <label className="block text-sm text-[#c8bea9]">Slug<input required value={form.slug} onChange={(e) => setForm({ ...form, slug: slugify(e.target.value) })} className={fieldClass} /></label>
+        <label className="block text-sm text-[#c8bea9]">Resumen<textarea rows={2} value={form.resumen ?? ""} onChange={(e) => setForm({ ...form, resumen: e.target.value })} className={fieldClass} /></label>
+        <label className="block text-sm text-[#c8bea9]">Contenido<textarea required rows={10} value={form.contenido} onChange={(e) => setForm({ ...form, contenido: e.target.value })} className={fieldClass} /></label>
+        <label className="block text-sm text-[#c8bea9]">Imagen URL<input value={form.imagen_url ?? ""} onChange={(e) => setForm({ ...form, imagen_url: e.target.value })} className={fieldClass} /></label>
+        <label className="block text-sm text-[#c8bea9]">Subir imagen<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); imagePreview.choose(file); }} className={fieldClass} /></label>
+        {(imagePreview.url || form.imagen_url) && <Image src={imagePreview.url ?? form.imagen_url!} alt="Previsualización de portada" width={560} height={240} unoptimized className="max-h-48 w-full object-cover" />}
+        <label className="flex items-center gap-3 text-sm text-[#c8bea9]"><input type="checkbox" checked={form.publicado} onChange={(e) => setForm({ ...form, publicado: e.target.checked })} />Publicada</label>
+        <div className="flex gap-3"><button disabled={busy} className={buttonClass}>{busy ? "Guardando..." : editingId ? "Guardar cambios" : "Crear entrada"}</button>{editingId && <button type="button" onClick={reset} className="border border-[#a58b55]/50 px-4">Cancelar</button>}</div>
+      </form><Status error={error} success={success} /></section>
+      <section><h2 className="mb-4 font-serif text-2xl text-[#e5d4ad]">Blog ({posts.length})</h2><div className="space-y-3">{posts.map((post) => <article key={post.id} className="flex flex-wrap items-center gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-4">{post.imagen_url && <Image src={post.imagen_url} alt="" width={96} height={64} unoptimized className="h-16 w-24 object-cover" />}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{post.titulo}</h3><p className="text-xs text-[#a58b55]">/blog/{post.slug} · {post.publicado ? "Publicada" : "Borrador"}</p></div><button onClick={() => edit(post)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(post)} className="text-red-300">Borrar</button></article>)}</div><Status error={error} success={success} /></section>
+    </div>
+  );
+}
+
+type SavedArmy = { id: string; nombre: string; modo: string; faccion: string; limite_puntos: number; contenido: ListContent; created_at: string };
+export function SavedListsTab({ supabase }: Props) {
+  const [armies, setArmies] = useState<SavedArmy[]>([]);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const load = useCallback(async () => {
+    try {
+      const { data, error: loadError } = await supabase.from("ejercitos").select("id,nombre,modo,faccion,limite_puntos,contenido,created_at").order("created_at", { ascending: false });
+      if (loadError) setError(`No se pudieron cargar las listas: ${loadError.message}`);
+      else setArmies((data ?? []) as SavedArmy[]);
+    } catch (loadError) {
+      setError(`No se pudieron cargar las listas: ${messageOf(loadError)}`);
+    }
+  }, [supabase]);
+  useEffect(() => { void Promise.resolve().then(load); }, [load]);
+
+  async function toggle(army: SavedArmy, key: "es_oficial" | "es_destacada") {
+    const contenido = { ...army.contenido, [key]: !army.contenido?.[key] };
+    try {
+      const { error: updateError } = await supabase.from("ejercitos").update({ contenido }).eq("id", army.id);
+      if (updateError) setError(`No se pudo actualizar la lista: ${updateError.message}`);
+      else { setSuccess(`Marca ${key === "es_oficial" ? "oficial" : "destacada"} actualizada.`); await load(); }
+    } catch (updateError) {
+      setError(`No se pudo actualizar la lista: ${messageOf(updateError)}`);
+    }
+  }
+  async function remove(army: SavedArmy) {
+    if (!window.confirm(`¿Borrar la lista «${army.nombre}»?`)) return;
+    try {
+      const { error: deleteError } = await supabase.from("ejercitos").delete().eq("id", army.id);
+      if (deleteError) setError(`No se pudo borrar: ${deleteError.message}`);
+      else { setSuccess("Lista borrada."); await load(); }
+    } catch (deleteError) {
+      setError(`No se pudo borrar la lista: ${messageOf(deleteError)}`);
+    }
+  }
+
+  return <section><h2 className="mb-4 font-serif text-2xl text-[#e5d4ad]">Listas guardadas ({armies.length})</h2><p className="mb-5 text-sm text-[#aaa18e]">Las marcas oficial y destacada se guardan en `contenido` (JSONB), sin requerir columnas adicionales.</p><Status error={error} success={success} /><div className="space-y-3">{armies.map((army) => <article key={army.id} className="flex flex-wrap items-center gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-4"><div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{army.nombre}</h3><p className="text-xs text-[#a58b55]">{army.faccion} · {army.modo} · {army.limite_puntos} pt · {army.contenido?.unidades?.length ?? 0} unidades</p><p className="mt-1 text-xs text-[#aaa18e]">{army.contenido?.es_oficial ? "Oficial" : "No oficial"} · {army.contenido?.es_destacada ? "Destacada" : "No destacada"}</p></div><button onClick={() => void toggle(army, "es_oficial")} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">{army.contenido?.es_oficial ? "Quitar oficial" : "Marcar oficial"}</button><button onClick={() => void toggle(army, "es_destacada")} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">{army.contenido?.es_destacada ? "Quitar destacada" : "Destacar"}</button><button onClick={() => void remove(army)} className="text-sm text-red-300">Borrar</button></article>)}</div></section>;
+}

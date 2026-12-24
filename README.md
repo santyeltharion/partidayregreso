@@ -1,15 +1,23 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Panel de administración de cartas
+## Supabase y panel de administración
 
-La ruta `/admin` inicia sesión con Supabase Auth (correo y contraseña) y permite crear, editar y borrar registros de `cartas`. Para habilitarla:
+Define `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` en `.env.local` (usa la clave `anon`/publishable, nunca una clave `service_role`). El cliente de Supabase se comparte desde `lib/supabase.ts`.
 
-1. Define `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` en `.env.local`. Usa la clave anon/public, nunca la `service_role`.
-2. Crea en Supabase una tabla `cartas` con una columna primaria `id` (por ejemplo, UUID con `gen_random_uuid()`), además de `nombre` (texto), `tipo` (texto), `faccion` (texto), `puntos` (numérico), `reglas` (texto) e `imagen_url` (texto).
-3. Crea el bucket `imagenes-cartas` y configúralo como público para que las URL de imagen se puedan mostrar. La carga, actualización y borrado de objetos deben quedar limitados a administradores.
-4. Crea las cuentas administrativas desde Supabase Auth. Activa RLS en `cartas` y `storage.objects` y crea políticas que permitan cambios solo a esas cuentas; no concedas permisos de escritura a cualquier usuario autenticado. Por ejemplo, las políticas pueden comprobar el claim no editable por el usuario `auth.jwt() -> 'app_metadata' ->> 'role' = 'admin'`.
+La ruta `/admin` requiere inicio de sesión con correo y contraseña de Supabase Auth. Incluye pestañas para gestionar `facciones`, `cartas`, `entradas_blog` y las marcas de listas guardadas en `ejercitos`. El catálogo `/cartas`, el blog `/blog` y el creador `/listas` consultan esas mismas tablas.
 
-El panel no contiene secretos y la comprobación de sesión en la interfaz no sustituye a RLS: las políticas de la base de datos y de Storage son las que protegen los datos y las imágenes.
+El proyecto espera el esquema activo:
+
+- `facciones`: `id`, `nombre`, `slug`, `bando` (`luz`/`oscuridad`), `icono_url`, `color_hex`, `descripcion`, `aliados` (`text[]`).
+- `cartas`: `id`, `nombre`, `es_unica`, `tipo_carta` (`unidad`, `mejora`, `mando`, `batalla_escaramuza`, `defecto`), `faccion` (slug o `null`), `puntos`, `imagen_url`, `reglas_texto`, `datos` (`jsonb`).
+- `entradas_blog`: `id`, `titulo`, `slug`, `resumen`, `contenido`, `imagen_url`, `publicado`, `created_at`.
+- `ejercitos`: `id`, `nombre`, `modo`, `faccion`, `limite_puntos`, `contenido` (`jsonb`). Las marcas `es_oficial` y `es_destacada` se almacenan dentro de ese JSONB, sin columnas adicionales.
+
+Los campos de `cartas.datos` siguen las estructuras compartidas para cada tipo; en unidades, `categoria` y `ranuras_mejora` alimentan las validaciones del creador de listas. Los slugs guardados en `facciones.aliados` delimitan las alianzas admitidas.
+
+Crea el bucket público `imagenes-cartas` para que las imágenes puedan tener URL pública. Activa RLS en las tablas: lectura pública para el catálogo, las facciones y las entradas publicadas; escritura de `facciones`, `cartas`, `entradas_blog` y `storage.objects` reservada a administradores (por ejemplo, con el claim de `app_metadata` `role = 'admin'`). La autenticación visual no sustituye a RLS.
+
+El creador de listas usa el cliente público para leer, insertar, editar y borrar filas en `ejercitos`; sus políticas RLS deben permitir esas operaciones al público previsto. El esquema actual no guarda propietario/usuario, así que las políticas públicas de edición o borrado permitirían modificar listas de otros usuarios. Si las listas no deben ser compartidas, añade un propietario autenticado al esquema y limita las políticas a ese usuario; no abras escrituras públicas accidentalmente. Las marcas de oficial/destacada también deben estar protegidas por las políticas administrativas.
 
 ## Getting Started
 

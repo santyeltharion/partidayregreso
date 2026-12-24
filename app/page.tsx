@@ -5,27 +5,27 @@ import Image from "next/image";
 const sections = [
   {
     number: "01",
-    name: "Facciones",
-    description: "Descubre los pueblos y ejércitos de la Tierra Media.",
-    href: "#facciones",
+    name: "Cartas",
+    description: "Consulta el catálogo de unidades, mejoras y mandos.",
+    href: "/cartas",
   },
   {
     number: "02",
-    name: "Ejércitos",
-    description: "Prepara tus fuerzas para la batalla.",
-    href: "#ejercitos",
+    name: "Listas",
+    description: "Construye tu ejército y prepara la estrategia.",
+    href: "/listas",
   },
   {
     number: "03",
-    name: "Reglamento",
-    description: "Consulta las reglas y domina el juego.",
-    href: "#reglamento",
+    name: "Blog",
+    description: "Historias, novedades y consejos de la comunidad.",
+    href: "/blog",
   },
   {
     number: "04",
-    name: "Comunidad",
-    description: "Comparte tu pasión con otros jugadores.",
-    href: "#comunidad",
+    name: "Administración",
+    description: "Gestiona ejércitos, cartas y publicaciones.",
+    href: "/admin",
   },
 ];
 
@@ -48,16 +48,11 @@ export default function Home() {
             />
           </Link>
 
-          <div className="hidden gap-8 text-sm text-[#c8bea9] md:flex">
-            <a href="#Lista">Lista</a>
-            <a href="#Ejércitos">Ejércitos</a>
-            <a href="#Reglamento">Reglamento</a>
-            <a href="#Blog">Blog</a>
-            <a href= "#Partida">Partida</a>
-            <a href="#Descargas">Descargas</a>
-            <a href="#Usuarios">Usuarios</a>
-            <a href="#Torneos">Torneos</a>
-
+          <div className="flex gap-5 text-sm text-[#c8bea9] md:gap-8">
+            <Link href="/cartas">Cartas</Link>
+            <Link href="/listas">Listas</Link>
+            <Link href="/blog">Blog</Link>
+            <Link href="/admin">Admin</Link>
           </div>
 
         </nav>
@@ -129,7 +124,7 @@ export default function Home() {
           {sections.map((section) => (
             <a
               key={section.number}
-              id={section.href.replace("#", "")}
+              id={`seccion-${section.number}`}
               href={section.href}
               className="group border border-[#a58b55]/25 bg-[#1a1915] p-7 transition hover:-translate-y-1 hover:border-[#c5a96b]"
             >
