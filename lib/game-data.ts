@@ -215,8 +215,11 @@ export function getUnitPortraitUrl(card: Card) {
 
 export function getCardIconUrl(card: Card) {
   if (card.tipo_carta === "unidad") return getUnitPortraitUrl(card);
+  if (card.tipo_carta === "mando") {
+    const savedIcon = card.datos.icono_url;
+    return typeof savedIcon === "string" ? savedIcon.trim() || null : null;
+  }
   if (card.tipo_carta !== "mejora") return null;
-
   const savedIcon = card.datos.icono_url;
   if (typeof savedIcon === "string" && savedIcon.trim()) return savedIcon.trim();
   const upgradeType = typeof card.datos.tipo_mejora === "string" ? getUpgradeCategorySlug(card.datos.tipo_mejora) : "";

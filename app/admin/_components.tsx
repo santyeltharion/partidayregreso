@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardEscortList } from "@/components/card-escort-list";
+import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import { DieMarker } from "@/components/die-marker";
 import { FallbackIcon } from "@/components/fallback-icon";
@@ -198,7 +199,7 @@ function CardIconEditor({ label, value, previewUrl, fallbackUrl, onUrlChange, on
       <label className="block text-sm text-[#c8bea9]">URL del icono circular<input value={value} onChange={(event) => onUrlChange(event.target.value)} className={fieldClass} /></label>
       <label className="block text-sm text-[#c8bea9]">Subir icono circular<input type="file" accept="image/*" onChange={(event) => onFileChange(event.target.files?.[0] ?? null)} className={fieldClass} /></label>
       <div className="flex items-center gap-3">
-        <FallbackIcon src={previewUrl ?? (value || fallbackUrl)} fallback={label.slice(0, 1)} className="h-28 w-28" />
+        <FallbackIcon src={previewUrl ?? (value || fallbackUrl)} fallback={label.replace("Icono de ", "").slice(0, 1)} className="h-28 w-28" />
         <span className="text-xs text-[#817967]">Previsualización circular</span>
       </div>
     </section>
@@ -486,9 +487,9 @@ function SpecialRulesPicker({ selectedIds, onChange, title = "Reglas especiales"
           {open ? "Cerrar catálogo" : "Buscar reglas"}
         </button>
       </div>
-      {selectedRules.length > 0 && <ul className="flex flex-wrap gap-2">
-        {selectedRules.map((rule) => <li key={rule.id} className="flex items-center gap-2 border border-[#a58b55]/30 bg-[#11110f] px-2 py-1 text-xs text-[#c8bea9]">
-          <span>{rule.name}</span>
+      {selectedRules.length > 0 && <ul className="space-y-2">
+        {selectedRules.map((rule) => <li key={rule.id} className="flex items-start gap-3 border border-[#a58b55]/30 bg-[#11110f] p-3 text-xs text-[#c8bea9]">
+          <div className="min-w-0 flex-1"><p className="text-[#e5d4ad]">{rule.name}</p><p className="mt-1 whitespace-pre-wrap leading-5 text-[#aaa18e]">{rule.text}</p></div>
           <button type="button" aria-label={`Quitar ${rule.name}`} onClick={() => toggleRule(rule.id)} className="text-red-300">×</button>
         </li>)}
       </ul>}
@@ -774,7 +775,6 @@ const cardDataFields: Record<CardType, DataField[]> = {
     { key: "prioridad", label: "Prioridad", kind: "select", options: ["1", "2", "3", "4"] },
     { key: "ambito", label: "Ámbito", kind: "select", options: ["comun", "ejercito", "comandante", "acompanante"] },
     { key: "comandante_asociado", label: "Comandante asociado", kind: "text", optional: true },
-    { key: "texto_ordenes", label: "Texto de órdenes", kind: "textarea" },
     { key: "vuelve_a_mano", label: "Vuelve a la mano", kind: "boolean" },
   ],
   batalla_escaramuza: [
@@ -813,6 +813,10 @@ function emptyCardData(type: CardType) {
     data.incompatible_con = [];
     data.es_comandante_campo = false;
     data.sequito = [];
+    data.icono_url = "";
+  }
+  if (type === "mando") {
+    data.reglas_especiales = [];
     data.icono_url = "";
   }
   return data;
@@ -904,6 +908,9 @@ export function CardsTab({ supabase }: Props) {
       datos.icono_url = typeof card.datos.icono_url === "string" ? card.datos.icono_url : "";
       datos.cambios_ranuras = getUpgradeSlotChanges(card.datos);
     }
+    if (type === "mando") {
+      datos.icono_url = typeof card.datos.icono_url === "string" ? card.datos.icono_url : "";
+    }
     if (type === "unidad" || type === "mejora") datos.tiene_reverso = hasCardBack(card.datos);
     if (type === "mejora" && typeof datos.tipo_mejora === "string") {
       datos.tipo_mejora = findUpgradeCategory(datos.tipo_mejora)?.slug ?? datos.tipo_mejora;
@@ -956,7 +963,9 @@ export function CardsTab({ supabase }: Props) {
   const entourageCards = cards.filter((card) => card.tipo_carta === "unidad" || card.tipo_carta === "mejora");
   const specialRuleIds = Array.isArray(form.datos.reglas_especiales)
     ? form.datos.reglas_especiales.filter((value): value is string => typeof value === "string")
-    : [];
+    : typeof form.datos.reglas_especiales === "string" && form.datos.reglas_especiales.trim()
+      ? [form.datos.reglas_especiales.trim()]
+      : [];
   const reverseSpecialRuleIds = Array.isArray(form.datos.reglas_especiales_reverso)
     ? form.datos.reglas_especiales_reverso.filter((value): value is string => typeof value === "string")
     : [];
@@ -1091,6 +1100,10 @@ export function CardsTab({ supabase }: Props) {
       parsed.es_comandante_campo = form.datos.es_comandante_campo === true;
       parsed.sequito = entourageIds;
     }
+    if (form.tipo_carta === "mando") {
+      parsed.icono_url = typeof form.datos.icono_url === "string" && form.datos.icono_url.trim() ? form.datos.icono_url.trim() : null;
+      parsed.reglas_especiales = [...new Set(specialRuleIds)];
+    }
     if (form.tipo_carta === "unidad" || form.tipo_carta === "mejora") {
       if (form.datos.tiene_reverso === true) {
         parsed.tiene_reverso = true;
@@ -1157,7 +1170,7 @@ export function CardsTab({ supabase }: Props) {
           datos.reverso_url = reverso_url;
         }
       }
-      if ((form.tipo_carta === "unidad" || form.tipo_carta === "mejora") && cardIconFile) {
+      if ((form.tipo_carta === "unidad" || form.tipo_carta === "mejora" || form.tipo_carta === "mando") && cardIconFile) {
         const iconUrl = await uploadImage(supabase, cardIconFile, "cartas/iconos");
         const iconPath = new URL(iconUrl).pathname.split(`/${bucketName}/`)[1];
         if (iconPath) uploadedPaths.push(decodeURIComponent(iconPath));
@@ -1227,8 +1240,8 @@ export function CardsTab({ supabase }: Props) {
             })()}
           </div>
           <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>
-          {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora") && <CardIconEditor
-            label={form.tipo_carta === "unidad" ? "Icono de unidad" : "Icono de mejora"}
+          {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora" || form.tipo_carta === "mando") && <CardIconEditor
+                label={form.tipo_carta === "unidad" ? "Icono de unidad" : form.tipo_carta === "mejora" ? "Icono de mejora" : "Icono de mando"}
             value={savedCardIconUrl}
             previewUrl={cardIconPreviewUrl}
             fallbackUrl={form.tipo_carta === "mejora" ? defaultImprovementIconUrl : null}
@@ -1262,7 +1275,7 @@ export function CardsTab({ supabase }: Props) {
               </>}
             </>}
           </section>}
-          <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>
+          {form.tipo_carta !== "mando" && <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>}
           <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
             {cardDataFields[form.tipo_carta].map((field) => field.key === "categoria" ? (
               <div key={field.key} className="text-sm text-[#c8bea9]">
@@ -1326,6 +1339,7 @@ export function CardsTab({ supabase }: Props) {
               return <label key={slug} className="flex items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3 text-sm text-[#c8bea9]"><FallbackIcon src={`/iconos/mejoras/${slug}.png`} fallback={label.slice(0, 1)} className="h-10 w-10" /><span className="min-w-0 flex-1">{label}</span><input type="number" min="0" step="1" value={count} aria-label={`Huecos de mejora: ${label}`} onChange={(e) => updateUpgradeSlots(slug, Number(e.target.value) || 0)} className="w-16 border border-[#a58b55]/40 bg-[#1a1915] px-2 py-2 text-center" /></label>;
               })}</div></section>
             </>}
+            {form.tipo_carta === "mando" && <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />}
             {form.tipo_carta === "mejora" && <>
               <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Reglas de mejora</h3>
@@ -1382,13 +1396,13 @@ export function CardsTab({ supabase }: Props) {
         <div className="space-y-3">{visibleCards.map((card) => {
           const unitPortrait = card.tipo_carta === "unidad" ? getUnitPortraitUrl(card) : null;
           const separatePortrait = unitPortrait && unitPortrait !== card.imagen_url ? unitPortrait : null;
-          const improvementIcon = card.tipo_carta === "mejora" ? getCardIconUrl(card) : null;
+          const cardIcon = card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? getCardIconUrl(card) : null;
           const factionIcon = factions.find((f) => f.slug === card.faccion);
           return <article key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-4">
-            {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !improvementIcon && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
-            {improvementIcon && <FallbackIcon src={improvementIcon} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
+            {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !cardIcon && card.tipo_carta !== "mando" && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
+            {(cardIcon || card.tipo_carta === "mando") && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
-            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p><KeywordChips values={card.datos.palabras_clave} className="mt-2" />{card.tipo_carta === "mejora" && <><UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p><KeywordChips values={card.datos.palabras_clave} className="mt-2" />{card.tipo_carta === "mando" && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>
         <Status error={error} success={success} />
