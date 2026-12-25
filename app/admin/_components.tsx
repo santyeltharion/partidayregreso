@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { DieMarker } from "@/components/die-marker";
 import { FallbackIcon } from "@/components/fallback-icon";
+import { SPECIAL_RULES, type SpecialRule } from "@/lib/special-rules";
 import {
   CARD_TYPE_LABELS,
   CARD_TYPES,
@@ -341,6 +342,82 @@ function SearchableCardMultiSelect({ cards, selectedIds, onChange }: { cards: Ca
   );
 }
 
+type SpecialRuleFilter = "todas" | SpecialRule["category"];
+
+function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; onChange: (values: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<SpecialRuleFilter>("todas");
+  const searchId = useId();
+  const selectedRules = selectedIds
+    .map((id) => SPECIAL_RULES.find((rule) => rule.id === id))
+    .filter((rule): rule is SpecialRule => Boolean(rule));
+  const unknownIds = selectedIds.filter((id) => !SPECIAL_RULES.some((rule) => rule.id === id));
+  const filteredRules = SPECIAL_RULES.filter((rule) => {
+    const matchesCategory = category === "todas" || rule.category === category;
+    const searchText = `${rule.name} ${rule.id} ${rule.text}`.toLocaleLowerCase();
+    return matchesCategory && searchText.includes(query.trim().toLocaleLowerCase());
+  });
+
+  function toggleRule(ruleId: string) {
+    onChange(selectedIds.includes(ruleId)
+      ? selectedIds.filter((id) => id !== ruleId)
+      : [...selectedIds, ruleId]);
+  }
+
+  return (
+    <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="font-serif text-lg text-[#d5b875]">Reglas especiales y raciales</h3>
+          <p className="text-xs text-[#817967]">Seleccionadas: {selectedIds.length}</p>
+        </div>
+        <button type="button" aria-expanded={open} onClick={() => setOpen((currentlyOpen) => !currentlyOpen)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">
+          {open ? "Cerrar catálogo" : "Buscar reglas"}
+        </button>
+      </div>
+      {selectedRules.length > 0 && <ul className="flex flex-wrap gap-2">
+        {selectedRules.map((rule) => <li key={rule.id} className="flex items-center gap-2 border border-[#a58b55]/30 bg-[#11110f] px-2 py-1 text-xs text-[#c8bea9]">
+          <span>{rule.name}</span>
+          <button type="button" aria-label={`Quitar ${rule.name}`} onClick={() => toggleRule(rule.id)} className="text-red-300">×</button>
+        </li>)}
+      </ul>}
+      {unknownIds.length > 0 && <p className="text-xs text-amber-200">{unknownIds.length} ID(s) desconocido(s) se conservarán al guardar.</p>}
+      {open && <>
+        <label htmlFor={searchId} className="sr-only">Buscar reglas especiales</label>
+        <input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por nombre, texto o ID..." className="w-full border border-[#a58b55]/35 bg-[#11110f] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
+        <div role="group" aria-label="Filtrar reglas por categoría" className="flex flex-wrap gap-2">
+          {([
+            ["todas", "Todas"],
+            ["especial", "Especiales"],
+            ["racial", "Raciales"],
+          ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={category === value} onClick={() => setCategory(value)} className={`border px-3 py-1 text-xs ${category === value ? "border-[#d5b875] text-[#e2c47e]" : "border-[#a58b55]/30 text-[#aaa18e]"}`}>{label}</button>)}
+        </div>
+        <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
+          {filteredRules.map((rule) => {
+            const selected = selectedIds.includes(rule.id);
+            return <li key={rule.id}>
+              <button type="button" aria-pressed={selected} onClick={() => toggleRule(rule.id)} className={`w-full border p-3 text-left transition ${selected ? "border-[#d5b875]/70 bg-[#29261f]" : "border-[#a58b55]/20 bg-[#11110f] hover:border-[#a58b55]/60"}`}>
+                <span className="flex items-start gap-3">
+                  <span aria-hidden className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border text-[10px] ${selected ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/50"}`}>{selected ? "✓" : ""}</span>
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="text-sm text-[#e5d4ad]">{rule.name}</span>
+                      <span className="text-[10px] uppercase tracking-wider text-[#a58b55]">{rule.category} · pág. {rule.page}</span>
+                    </span>
+                    <span className="mt-1 block whitespace-pre-wrap text-xs leading-5 text-[#aaa18e]">{rule.text}</span>
+                  </span>
+                </span>
+              </button>
+            </li>;
+          })}
+          {!filteredRules.length && <li className="px-3 py-4 text-sm text-[#817967]">No se encontraron reglas.</li>}
+        </ul>
+      </>}
+    </section>
+  );
+}
+
 type ArmyForm = Pick<
   Army,
   "nombre" | "slug" | "bando" | "icono_url" | "imagen_portada_url" | "descripcion"
@@ -540,6 +617,7 @@ function emptyCardData(type: CardType) {
     field.kind === "boolean" ? false : field.kind === "list" ? [] : field.kind === "json" ? [] : field.kind === "number" ? 0 : field.options?.[0] ?? "",
   ]));
   if (type === "unidad") {
+    data.reglas_especiales = [];
     data.mejoras_slots = Object.fromEntries(UPGRADE_CATEGORIES.map(({ slug }) => [slug, 0]));
     data.armas = [];
     data.icono_url = "";
@@ -674,6 +752,9 @@ export function CardsTab({ supabase }: Props) {
   const permittedUpgradeIds = Array.isArray(form.datos.mejoras_permitidas)
     ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
     : [];
+  const specialRuleIds = Array.isArray(form.datos.reglas_especiales)
+    ? form.datos.reglas_especiales.filter((value): value is string => typeof value === "string")
+    : [];
   const savedUnitIconUrl = typeof form.datos.icono_url === "string" ? form.datos.icono_url : "";
   const savedBackImageUrl = typeof form.datos.reverso_url === "string" ? form.datos.reverso_url : "";
 
@@ -777,6 +858,7 @@ export function CardsTab({ supabase }: Props) {
       parsed.mejoras_permitidas = Array.isArray(form.datos.mejoras_permitidas)
         ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
         : [];
+      parsed.reglas_especiales = [...new Set(specialRuleIds)];
     }
     for (const field of cardDataFields[form.tipo_carta]) {
       const draft = drafts[field.key];
@@ -983,6 +1065,7 @@ export function CardsTab({ supabase }: Props) {
                 </div>
                 <p className="text-xs text-[#817967]">La dependencia requiere que la unidad elegida ya esté en la lista. La incompatibilidad también comprueba mejoras y cartas del mazo de mando.</p>
               </section>
+              <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />
               <section className="border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Reglas de unidad</h3>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">

@@ -19,6 +19,8 @@ Las cartas comunes pueden guardar `faccion` como `NULL` y aparecen también al c
 
 Las imágenes de cartas usan su proporción original con `object-contain`: unidad y carta de batalla con `datos.modo = "batalla"` usan `1063x768`; mejora usa `496x768`; mando, defecto y escaramuza usan `768x1063`. Si una carta de batalla tiene `datos.modo = "ambos"` o no declara modo, se conserva el formato vertical como fallback. La misma proporción se aplica al anverso y al reverso.
 
+El catálogo de reglas especiales y raciales se define en `lib/special-rules.ts`. En las unidades, `datos.reglas_especiales` guarda una lista de IDs seleccionados; no requiere columnas ni migraciones SQL.
+
 Para almacenar las portadas de ejércitos, aplica la migración `supabase/migrations/20261224160000_add_faction_cover.sql` (añade `imagen_portada_url` a `public.facciones`). Los slugs se generan automáticamente al crear un ejército y se conservan al editarlo para no romper las referencias de cartas y listas.
 
 Crea el bucket público `imagenes-cartas` para que las imágenes puedan tener URL pública. Activa RLS en las tablas: lectura pública para el catálogo, los ejércitos y las entradas publicadas; escritura de `facciones`, `cartas`, `entradas_blog` y `storage.objects` reservada a administradores (por ejemplo, con el claim de `app_metadata` `role = 'admin'`). La autenticación visual no sustituye a RLS.
