@@ -11,7 +11,12 @@ import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import { getCardIconUrl, getLegacyCardBackText, hasCardBack, parseUnitWeapons, type Card } from "@/lib/game-data";
 import { SPECIAL_RULES } from "@/lib/special-rules";
 
-export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | null; cards?: Card[]; onClose: () => void }) {
+export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onClose }: {
+  card: Card | null;
+  cards?: Card[];
+  equippedUpgrades?: Card[];
+  onClose: () => void;
+}) {
   const [flippedCardId, setFlippedCardId] = useState<string | null>(null);
   const showBack = Boolean(card && flippedCardId === card.id);
 
@@ -26,6 +31,7 @@ export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | 
 
   if (!card) return null;
   const reverseImageUrl = typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null;
+  const weapons = parseUnitWeapons(card.datos.armas);
   const reverseWeapons = parseUnitWeapons(card.datos.armas_reverso);
   const reverseRuleIds = Array.isArray(card.datos.reglas_especiales_reverso)
     ? card.datos.reglas_especiales_reverso.filter((value): value is string => typeof value === "string")
@@ -77,7 +83,24 @@ export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | 
             </> : <>
               {card.tipo_carta === "unidad" && card.datos.solitario === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Solitario</p>}
               {card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
-              {card.tipo_carta === "mando" && <SpecialRulesSummary values={card.datos.reglas_especiales} />}
+              <SpecialRulesSummary values={card.datos.reglas_especiales} />
+              {card.tipo_carta === "unidad" && weapons.length > 0 && <section>
+                <h3 className="font-serif text-lg text-[#d5b875]">Armas</h3>
+                <ul className="mt-2 space-y-3">{weapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-sm text-[#c8bea9]">
+                  <p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{weapon.tipo_ataque === "Ataque a distancia" ? ` (${weapon.alcance_min}-${weapon.alcance_max})` : ""}{weapon.gana_incremento_impacto ? " · Impacto +" : ""}</p>
+                  <div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>
+                  {weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-[#aaa18e]">{weapon.reglas}</p>}
+                  <SpecialRulesSummary values={weapon.extra?.reglas_especiales} className="mt-2" />
+                </li>)}</ul>
+              </section>}
+              {equippedUpgrades.length > 0 && <section className="space-y-3">
+                <h3 className="font-serif text-lg text-[#d5b875]">Mejoras equipadas</h3>
+                {equippedUpgrades.map((upgrade) => <div key={upgrade.id} className="border border-[#a58b55]/25 bg-[#11110f] p-3">
+                  <h4 className="text-sm text-[#e5d4ad]">{upgrade.nombre} · {upgrade.puntos} pt</h4>
+                  {upgrade.reglas_texto && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-[#aaa18e]">{upgrade.reglas_texto}</p>}
+                  <SpecialRulesSummary values={upgrade.datos.reglas_especiales} className="mt-2" />
+                </div>)}
+              </section>}
               <CardEscortList values={card.datos.sequito} cards={cards} />
               {card.tipo_carta === "mejora" && <>
                 <UpgradeSlotSummary data={card.datos} />
