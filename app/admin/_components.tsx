@@ -6,7 +6,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { DieMarker } from "@/components/die-marker";
 import { FallbackIcon } from "@/components/fallback-icon";
+import { KeywordChips } from "@/components/keyword-chips";
 import { SPECIAL_RULES, type SpecialRule } from "@/lib/special-rules";
+import { getKeywordId, KEYWORDS, KEYWORD_GROUP_LABELS, normalizeKeywordValues, type KeywordGroup } from "@/lib/keywords";
 import {
   CARD_TYPE_LABELS,
   CARD_TYPES,
@@ -342,22 +344,17 @@ function SearchableCardMultiSelect({ cards, selectedIds, onChange }: { cards: Ca
   );
 }
 
-type SpecialRuleFilter = "todas" | SpecialRule["category"];
-
 function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; onChange: (values: string[]) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<SpecialRuleFilter>("todas");
   const searchId = useId();
   const selectedRules = selectedIds
     .map((id) => SPECIAL_RULES.find((rule) => rule.id === id))
     .filter((rule): rule is SpecialRule => Boolean(rule));
   const unknownIds = selectedIds.filter((id) => !SPECIAL_RULES.some((rule) => rule.id === id));
-  const filteredRules = SPECIAL_RULES.filter((rule) => {
-    const matchesCategory = category === "todas" || rule.category === category;
-    const searchText = `${rule.name} ${rule.id} ${rule.text}`.toLocaleLowerCase();
-    return matchesCategory && searchText.includes(query.trim().toLocaleLowerCase());
-  });
+  const filteredRules = SPECIAL_RULES.filter((rule) =>
+    `${rule.name} ${rule.id} ${rule.text}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
 
   function toggleRule(ruleId: string) {
     onChange(selectedIds.includes(ruleId)
@@ -369,7 +366,7 @@ function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; 
     <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="font-serif text-lg text-[#d5b875]">Reglas especiales y raciales</h3>
+          <h3 className="font-serif text-lg text-[#d5b875]">Reglas especiales</h3>
           <p className="text-xs text-[#817967]">Seleccionadas: {selectedIds.length}</p>
         </div>
         <button type="button" aria-expanded={open} onClick={() => setOpen((currentlyOpen) => !currentlyOpen)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">
@@ -386,13 +383,6 @@ function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; 
       {open && <>
         <label htmlFor={searchId} className="sr-only">Buscar reglas especiales</label>
         <input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por nombre, texto o ID..." className="w-full border border-[#a58b55]/35 bg-[#11110f] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
-        <div role="group" aria-label="Filtrar reglas por categoría" className="flex flex-wrap gap-2">
-          {([
-            ["todas", "Todas"],
-            ["especial", "Especiales"],
-            ["racial", "Raciales"],
-          ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={category === value} onClick={() => setCategory(value)} className={`border px-3 py-1 text-xs ${category === value ? "border-[#d5b875] text-[#e2c47e]" : "border-[#a58b55]/30 text-[#aaa18e]"}`}>{label}</button>)}
-        </div>
         <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
           {filteredRules.map((rule) => {
             const selected = selectedIds.includes(rule.id);
@@ -403,7 +393,7 @@ function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; 
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-baseline gap-x-2">
                       <span className="text-sm text-[#e5d4ad]">{rule.name}</span>
-                      <span className="text-[10px] uppercase tracking-wider text-[#a58b55]">{rule.category} · pág. {rule.page}</span>
+                      <span className="text-[10px] uppercase tracking-wider text-[#a58b55]">Especial</span>
                     </span>
                     <span className="mt-1 block whitespace-pre-wrap text-xs leading-5 text-[#aaa18e]">{rule.text}</span>
                   </span>
@@ -412,6 +402,81 @@ function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; 
             </li>;
           })}
           {!filteredRules.length && <li className="px-3 py-4 text-sm text-[#817967]">No se encontraron reglas.</li>}
+        </ul>
+      </>}
+    </section>
+  );
+}
+
+function KeywordPicker({ values, onChange }: { values: string[]; onChange: (values: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [group, setGroup] = useState<"todas" | KeywordGroup>("todas");
+  const searchId = useId();
+  const selectedValues = normalizeKeywordValues(values);
+  const selectedIds = selectedValues.map(getKeywordId).filter((id): id is string => Boolean(id));
+  const unknownValues = selectedValues.filter((value) => !getKeywordId(value));
+  const filteredKeywords = KEYWORDS.filter((keyword) => {
+    const matchesGroup = group === "todas" || keyword.group === group;
+    const matchesSearch = `${keyword.name} ${keyword.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+    return matchesGroup && matchesSearch;
+  });
+
+  function toggleKeyword(keywordId: string) {
+    const nextValues = selectedIds.includes(keywordId)
+      ? selectedValues.filter((value) => getKeywordId(value) !== keywordId)
+      : [...selectedValues, keywordId];
+    onChange(normalizeKeywordValues(nextValues));
+  }
+
+  return (
+    <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="font-serif text-lg text-[#d5b875]">Palabras clave</h3>
+          <p className="text-xs text-[#817967]">Seleccionadas: {selectedValues.length}</p>
+        </div>
+        <button type="button" aria-expanded={open} onClick={() => setOpen((currentlyOpen) => !currentlyOpen)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">
+          {open ? "Cerrar catálogo" : "Buscar palabras"}
+        </button>
+      </div>
+      {selectedIds.length > 0 && <ul className="flex flex-wrap gap-2">
+        {selectedIds.map((keywordId) => {
+          const keyword = KEYWORDS.find((item) => item.id === keywordId);
+          if (!keyword) return null;
+          return <li key={keyword.id} className="flex items-center gap-2 border border-[#a58b55]/30 bg-[#11110f] px-2 py-1 text-xs text-[#c8bea9]">
+            <span>{keyword.name}</span>
+            <button type="button" aria-label={`Quitar palabra clave ${keyword.name}`} onClick={() => toggleKeyword(keyword.id)} className="text-red-300">×</button>
+          </li>;
+        })}
+      </ul>}
+      {unknownValues.length > 0 && <ul className="flex flex-wrap gap-2" aria-label="Palabras clave heredadas">
+        {unknownValues.map((value) => <li key={value} className="flex items-center gap-2 border border-amber-500/30 bg-[#11110f] px-2 py-1 text-xs text-amber-200">
+          <span>{value}</span>
+          <button type="button" aria-label={`Quitar palabra clave heredada ${value}`} onClick={() => onChange(selectedValues.filter((item) => item !== value))} className="text-red-300">×</button>
+        </li>)}
+      </ul>}
+      {open && <>
+        <label htmlFor={searchId} className="sr-only">Buscar palabras clave</label>
+        <input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar palabra clave..." className="w-full border border-[#a58b55]/35 bg-[#11110f] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
+        <div role="group" aria-label="Filtrar palabras clave por grupo" className="flex flex-wrap gap-2">
+          {(["todas", "facciones-grupos", "razas-criaturas-lugares"] as const).map((value) => {
+            const label = value === "todas" ? "Todas" : KEYWORD_GROUP_LABELS[value];
+            return <button key={value} type="button" aria-pressed={group === value} onClick={() => setGroup(value)} className={`border px-3 py-1 text-xs ${group === value ? "border-[#d5b875] text-[#e2c47e]" : "border-[#a58b55]/30 text-[#aaa18e]"}`}>{label}</button>;
+          })}
+        </div>
+        <ul className="max-h-72 space-y-1 overflow-y-auto pr-1">
+          {filteredKeywords.map((keyword) => {
+            const selected = selectedIds.includes(keyword.id);
+            return <li key={keyword.id}>
+              <button type="button" aria-pressed={selected} onClick={() => toggleKeyword(keyword.id)} className={`flex w-full items-center gap-3 border px-3 py-2 text-left transition ${selected ? "border-[#d5b875]/70 bg-[#29261f]" : "border-[#a58b55]/20 bg-[#11110f] hover:border-[#a58b55]/60"}`}>
+                <span aria-hidden className={`flex h-4 w-4 shrink-0 items-center justify-center border text-[10px] ${selected ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/50"}`}>{selected ? "✓" : ""}</span>
+                <span className="min-w-0 flex-1 text-sm text-[#e5d4ad]">{keyword.name}</span>
+                <span className="text-[10px] uppercase tracking-wider text-[#a58b55]">{KEYWORD_GROUP_LABELS[keyword.group]}</span>
+              </button>
+            </li>;
+          })}
+          {!filteredKeywords.length && <li className="px-3 py-4 text-sm text-[#817967]">No se encontraron palabras clave.</li>}
         </ul>
       </>}
     </section>
@@ -579,7 +644,6 @@ const cardDataFields: Record<CardType, DataField[]> = {
   unidad: [
     { key: "categoria", label: "Categoría", kind: "select", options: ["comandante", "basica", "especial", "apoyo", "pesada"] },
     { key: "tipo_unidad", label: "Tipo de unidad", kind: "select", options: ["Infantería", "Bestia", "Caballería", "Monstruo", "Máquina de asedio", "Carro de guerra"] },
-    { key: "palabras_clave", label: "Palabras clave (una por línea)", kind: "list" },
     { key: "integrantes", label: "Integrantes", kind: "number" },
     { key: "heridas", label: "Heridas", kind: "number" },
     { key: "valor", label: "Valor", kind: "number" },
@@ -617,6 +681,7 @@ function emptyCardData(type: CardType) {
     field.kind === "boolean" ? false : field.kind === "list" ? [] : field.kind === "json" ? [] : field.kind === "number" ? 0 : field.options?.[0] ?? "",
   ]));
   if (type === "unidad") {
+    data.palabras_clave = [];
     data.reglas_especiales = [];
     data.mejoras_slots = Object.fromEntries(UPGRADE_CATEGORIES.map(({ slug }) => [slug, 0]));
     data.armas = [];
@@ -755,6 +820,7 @@ export function CardsTab({ supabase }: Props) {
   const specialRuleIds = Array.isArray(form.datos.reglas_especiales)
     ? form.datos.reglas_especiales.filter((value): value is string => typeof value === "string")
     : [];
+  const keywordValues = normalizeKeywordValues(form.datos.palabras_clave);
   const savedUnitIconUrl = typeof form.datos.icono_url === "string" ? form.datos.icono_url : "";
   const savedBackImageUrl = typeof form.datos.reverso_url === "string" ? form.datos.reverso_url : "";
 
@@ -858,7 +924,10 @@ export function CardsTab({ supabase }: Props) {
       parsed.mejoras_permitidas = Array.isArray(form.datos.mejoras_permitidas)
         ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
         : [];
-      parsed.reglas_especiales = [...new Set(specialRuleIds)];
+      parsed.palabras_clave = keywordValues;
+      if (Array.isArray(form.datos.reglas_especiales)) {
+        parsed.reglas_especiales = [...new Set(specialRuleIds)];
+      }
     }
     for (const field of cardDataFields[form.tipo_carta]) {
       const draft = drafts[field.key];
@@ -969,8 +1038,16 @@ export function CardsTab({ supabase }: Props) {
           <label className="block text-sm text-[#c8bea9]">Nombre<input required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={fieldClass} /></label>
           <label className="flex items-center gap-3 text-sm text-[#c8bea9]"><input type="checkbox" checked={form.es_unica} onChange={(e) => setForm({ ...form, es_unica: e.target.checked })} />Carta única (*).</label>
           <label className="block text-sm text-[#c8bea9]">Tipo de carta<select value={form.tipo_carta} onChange={(e) => changeType(e.target.value as CardType)} className={fieldClass}>{CARD_TYPES.map((type) => <option key={type} value={type}>{CARD_TYPE_LABELS[type]}</option>)}</select></label>
-          <label className="block text-sm text-[#c8bea9]">Ejército<select value={form.faccion} onChange={(e) => setForm({ ...form, faccion: e.target.value })} className={fieldClass}><option value="">Común / Sin ejército</option>{factions.map((faction) => <option key={faction.id} value={faction.slug}>{faction.nombre}</option>)}</select></label>
-          {form.faccion && factions.find((f) => f.slug === form.faccion) && <div className="flex items-center gap-2 text-sm text-[#aaa18e]"><IconPreview src={factions.find((f) => f.slug === form.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === form.faccion)?.color_hex} />{factions.find((f) => f.slug === form.faccion)?.nombre}</div>}
+          <div className="flex items-end gap-3">
+            <label className="block min-w-0 flex-1 text-sm text-[#c8bea9]">Ejército<select value={form.faccion} onChange={(e) => setForm({ ...form, faccion: e.target.value })} className={fieldClass}><option value="">Común / Sin ejército</option>{factions.map((faction) => <option key={faction.id} value={faction.slug}>{faction.nombre}</option>)}</select></label>
+            {(() => {
+              const selectedFaction = factions.find((faction) => faction.slug === form.faccion);
+              return <div className="mb-1 flex shrink-0 items-center gap-2 text-xs text-[#aaa18e]">
+                <IconPreview src={selectedFaction?.icono_url} alt="" color={selectedFaction?.color_hex} />
+                <span className="max-w-28 truncate">{selectedFaction?.nombre ?? (form.faccion ? form.faccion : "Común")}</span>
+              </div>;
+            })()}
+          </div>
           <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>
           {form.tipo_carta === "unidad" ? <>
             <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
@@ -1066,6 +1143,7 @@ export function CardsTab({ supabase }: Props) {
                 <p className="text-xs text-[#817967]">La dependencia requiere que la unidad elegida ya esté en la lista. La incompatibilidad también comprueba mejoras y cartas del mazo de mando.</p>
               </section>
               <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />
+              <KeywordPicker values={keywordValues} onChange={(values) => updateDataValue("palabras_clave", values)} />
               <section className="border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Reglas de unidad</h3>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -1100,7 +1178,7 @@ export function CardsTab({ supabase }: Props) {
           return <article key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-4">
             {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
-            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p></div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p><KeywordChips values={card.datos.palabras_clave} className="mt-2" /></div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>
         <Status error={error} success={success} />

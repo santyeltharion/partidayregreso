@@ -4,7 +4,9 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DieMarker } from "@/components/die-marker";
 import { CardImageViewer } from "@/components/card-image-viewer";
+import { CardDetailsDialog } from "@/components/card-details-dialog";
 import { FallbackIcon } from "@/components/fallback-icon";
+import { KeywordChips } from "@/components/keyword-chips";
 import { SiteShell } from "@/components/site-shell";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import {
@@ -96,6 +98,7 @@ export default function ListsPage() {
   const [factionPickerOpen, setFactionPickerOpen] = useState(false);
   const [selectedCardId, setSelectedCardId] = useState("");
   const [selectedUpgradeIds, setSelectedUpgradeIds] = useState<Record<string, string>>({});
+  const [detailCard, setDetailCard] = useState<Card | null>(null);
   const [armyId, setArmyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -513,7 +516,8 @@ export default function ListsPage() {
               </div>
               {selectedCard?.imagen_url && <div className="mt-4 flex items-center gap-3 border border-[#a58b55]/20 bg-[#1a1915] p-3">
                 <CardImageViewer key={selectedCard.id} frontUrl={selectedCard.imagen_url} backUrl={typeof selectedCard.datos.reverso_url === "string" ? selectedCard.datos.reverso_url : null} cardName={selectedCard.nombre} cardType={selectedCard.tipo_carta} cardData={selectedCard.datos} className="h-24 w-auto max-w-full shrink-0" />
-                <span className="text-sm text-[#c8bea9]">Vista de carta: {selectedCard.nombre}</span>
+                <div className="min-w-0 flex-1"><span className="text-sm text-[#c8bea9]">Vista de carta: {selectedCard.nombre}</span><KeywordChips values={selectedCard.datos.palabras_clave} className="mt-2" /></div>
+                <button type="button" onClick={() => setDetailCard(selectedCard)} className="border border-[#a58b55]/35 px-3 py-2 text-xs text-[#c5a96b]">Ver detalles</button>
               </div>}
               {selectedCardRuleMessages.map((message, index) => <p key={index} className="mt-3 border border-amber-500/20 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">{message}</p>)}
               <label className="mt-4 flex items-center gap-2 text-xs text-[#aaa18e]"><input type="checkbox" checked={showAllFactions} onChange={(e) => setShowAllFactions(e.target.checked)} />Incluir cartas de ejércitos no aliados (se mostrarán avisos)</label>
@@ -542,7 +546,7 @@ export default function ListsPage() {
                 const defenseIncrement = typeof card?.datos.incrementos_defensa === "string" ? card.datos.incrementos_defensa : "";
                 const defenseDie = getDefenseDieColor(card?.datos.tipo_dado_defensa);
                 return <li key={`${unit.carta_id}-${index}`} className="border border-[#a58b55]/20 bg-[#11110f] p-4">
-                  <div className="flex flex-wrap items-center gap-3">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
+                  <div className="flex flex-wrap items-center gap-3">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</p>{card && <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}</div>{card && <button type="button" onClick={() => setDetailCard(card)} className="text-xs text-[#d5b875]">Ver carta</button>}<button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
                   <div className="ml-15 mt-2 flex flex-wrap items-center gap-3 text-xs text-[#aaa18e]">
                     <span className="inline-flex items-center gap-2"><DieMarker color={defenseDie} shape="cuadrado" decorative />Defensa: {defenseDie === "rojo" ? "Rojo" : "Blanco"}</span>
                     {attackIncrement && <span>Ataque: {attackIncrement}</span>}
@@ -558,7 +562,7 @@ export default function ListsPage() {
                   {unit.mejoras.map((upgrade) => <div key={upgrade.carta_id} className="ml-10 mt-2 flex items-center gap-3 text-sm text-[#c8bea9]"><span className="flex-1">↳ {upgrade.nombre} ({upgrade.tipo_mejora}, {upgrade.puntos} pt)</span><button type="button" onClick={() => removeUpgrade(index, upgrade.carta_id)} className="text-red-300">Quitar</button></div>)}
                   {disallowedEquipped.map((upgrade) => <p key={`disallowed-${upgrade.carta_id}`} className="ml-10 mt-2 text-xs text-amber-200">Aviso: «{upgrade.nombre}» ya equipada no está en las mejoras permitidas actuales.</p>)}
                   {totalSlots > unit.mejoras.length && <div className="ml-10 mt-3 flex flex-wrap gap-2"><select aria-label={`Mejora para ${unit.nombre}`} value={selectedUpgradeIds[unit.carta_id] ?? ""} onChange={(e) => setSelectedUpgradeIds({ ...selectedUpgradeIds, [unit.carta_id]: e.target.value })} className="min-w-[200px] flex-1 border border-[#a58b55]/30 bg-[#1a1915] px-3 py-2 text-sm"><option value="">Mejora compatible...</option>{compatible.map((upgrade) => <option key={upgrade.id} value={upgrade.id}>{upgrade.nombre} · {String(upgrade.datos.tipo_mejora)} · {upgrade.puntos} pt</option>)}</select><button type="button" onClick={() => addUpgrade(index)} disabled={!compatible.length} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875] disabled:opacity-50">Equipar</button></div>}
-                  {selectedUpgrade?.imagen_url && <div className="ml-10 mt-3 flex items-center gap-3 border border-[#a58b55]/20 bg-[#1a1915] p-3"><CardImageViewer key={selectedUpgrade.id} frontUrl={selectedUpgrade.imagen_url} backUrl={typeof selectedUpgrade.datos.reverso_url === "string" ? selectedUpgrade.datos.reverso_url : null} cardName={selectedUpgrade.nombre} cardType={selectedUpgrade.tipo_carta} cardData={selectedUpgrade.datos} className="h-24 w-auto max-w-full shrink-0" /><span className="text-sm text-[#c8bea9]">Vista de mejora: {selectedUpgrade.nombre}</span></div>}
+                  {selectedUpgrade?.imagen_url && <div className="ml-10 mt-3 flex items-center gap-3 border border-[#a58b55]/20 bg-[#1a1915] p-3"><CardImageViewer key={selectedUpgrade.id} frontUrl={selectedUpgrade.imagen_url} backUrl={typeof selectedUpgrade.datos.reverso_url === "string" ? selectedUpgrade.datos.reverso_url : null} cardName={selectedUpgrade.nombre} cardType={selectedUpgrade.tipo_carta} cardData={selectedUpgrade.datos} className="h-24 w-auto max-w-full shrink-0" /><div className="min-w-0 flex-1"><span className="text-sm text-[#c8bea9]">Vista de mejora: {selectedUpgrade.nombre}</span><KeywordChips values={selectedUpgrade.datos.palabras_clave} className="mt-2" /></div><button type="button" onClick={() => setDetailCard(selectedUpgrade)} className="text-xs text-[#d5b875]">Ver detalles</button></div>}
                 </li>;
               })}</ul> : <p className="mt-5 text-sm text-[#817967]">Añade unidades para ver sus categorías y mejoras.</p>}
             </section>
@@ -606,6 +610,7 @@ export default function ListsPage() {
           </aside>
         </section>
       </main>
+      <CardDetailsDialog card={detailCard} onClose={() => setDetailCard(null)} />
     </SiteShell>
   );
 }
