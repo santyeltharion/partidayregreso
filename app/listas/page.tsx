@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DieMarker } from "@/components/die-marker";
+import { CardImageViewer } from "@/components/card-image-viewer";
 import { FallbackIcon } from "@/components/fallback-icon";
 import { SiteShell } from "@/components/site-shell";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
@@ -204,17 +205,18 @@ export default function ListsPage() {
   const unitChoices = cards.filter((card) => {
     if (card.tipo_carta !== "unidad") return false;
     if (typeof card.datos.categoria !== "string") return false;
+    const cardFaction = card.faccion?.trim();
     const declaredAllies = card.datos.aliados_de;
-    const factionAllowed = !card.faccion || card.faccion === factionSlug || (
-      alliedSlugs.includes(card.faccion) &&
+    const factionAllowed = !cardFaction || cardFaction === factionSlug || (
+      alliedSlugs.includes(cardFaction) &&
       (!Array.isArray(declaredAllies) || declaredAllies.length === 0 || declaredAllies.includes(factionSlug))
     );
     return showAllFactions || factionAllowed;
   });
   const upgradeChoices = cards.filter((card) => card.tipo_carta === "mejora");
-  const commandChoices = cards.filter((card) => card.tipo_carta === "mando" && (!card.faccion || allowedFactionSlugs.includes(card.faccion)));
+  const commandChoices = cards.filter((card) => card.tipo_carta === "mando" && (!card.faccion?.trim() || allowedFactionSlugs.includes(card.faccion.trim())));
   const selectedCard = cards.find((card) => card.id === selectedCardId);
-  const selectedCardFaction = armies.find((army) => army.slug === selectedCard?.faccion);
+  const selectedCardFaction = armies.find((army) => army.slug === selectedCard?.faccion?.trim());
   const selectedCardRuleMessages = selectedCard ? getUnitRuleMessages(selectedCard, units, deck, cards) : [];
 
   function addUnit() {
@@ -313,13 +315,14 @@ export default function ListsPage() {
     const warnings: string[] = [];
     for (const unit of units) {
       const card = cards.find((item) => item.id === unit.carta_id);
-      if (!card?.faccion || card.faccion === factionSlug) continue;
+      const cardFaction = card?.faccion?.trim();
+      if (!card || !cardFaction || cardFaction === factionSlug) continue;
       const declaredAllies = card.datos.aliados_de;
-      const factionIsAlly = alliedSlugs.includes(card.faccion);
+      const factionIsAlly = alliedSlugs.includes(cardFaction);
       const cardAllowsAlly = !Array.isArray(declaredAllies) || declaredAllies.length === 0 || declaredAllies.includes(factionSlug);
       if (factionIsAlly && cardAllowsAlly) continue;
-      const allyFaction = armies.find((item) => item.slug === card.faccion);
-      warnings.push(`${unit.nombre} (${allyFaction?.nombre ?? card.faccion}) no tiene una alianza válida con ${mainArmy?.nombre ?? "este ejército"}.`);
+      const allyFaction = armies.find((item) => item.slug === cardFaction);
+      warnings.push(`${unit.nombre} (${allyFaction?.nombre ?? cardFaction}) no tiene una alianza válida con ${mainArmy?.nombre ?? "este ejército"}.`);
     }
     return warnings;
   }
@@ -504,12 +507,12 @@ export default function ListsPage() {
             <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
               <h2 className="font-serif text-2xl text-[#e5d4ad]">Unidades</h2>
               <div className="mt-4 flex flex-wrap items-end gap-3">
-                <label className="min-w-[220px] flex-1 text-sm text-[#c8bea9]">Añadir unidad<select value={selectedCardId} onChange={(e) => setSelectedCardId(e.target.value)} className={inputClass}><option value="">Selecciona una carta de unidad</option>{unitChoices.map((card) => <option key={card.id} value={card.id}>{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""} · {CATEGORY_LABELS[card.datos.categoria as Category]} · {card.puntos} pt{card.faccion ? ` · ${armies.find((army) => army.slug === card.faccion)?.nombre ?? card.faccion}` : " · Común"}</option>)}</select></label>
+                <label className="min-w-[220px] flex-1 text-sm text-[#c8bea9]">Añadir unidad<select value={selectedCardId} onChange={(e) => setSelectedCardId(e.target.value)} className={inputClass}><option value="">Selecciona una carta de unidad</option>{unitChoices.map((card) => <option key={card.id} value={card.id}>{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""} · {CATEGORY_LABELS[card.datos.categoria as Category]} · {card.puntos} pt{card.faccion?.trim() ? ` · ${armies.find((army) => army.slug === card.faccion?.trim())?.nombre ?? card.faccion}` : " · Común"}</option>)}</select></label>
                 <button type="button" onClick={addUnit} disabled={!selectedCard || selectedCardRuleMessages.length > 0} className="bg-[#c5a96b] px-5 py-3 text-sm font-semibold uppercase tracking-widest text-[#11110f] disabled:opacity-50">Añadir</button>
                 {selectedCardFaction && <span className="flex items-center gap-2 text-sm text-[#aaa18e]">{armyIcon(selectedCardFaction)}{selectedCardFaction.nombre}</span>}
               </div>
               {selectedCard?.imagen_url && <div className="mt-4 flex items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3">
-                <Image src={selectedCard.imagen_url} alt={`Imagen de carta de ${selectedCard.nombre}`} width={72} height={96} unoptimized className="h-24 w-[72px] object-contain" />
+                <CardImageViewer key={selectedCard.id} frontUrl={selectedCard.imagen_url} backUrl={typeof selectedCard.datos.reverso_url === "string" ? selectedCard.datos.reverso_url : null} cardName={selectedCard.nombre} className="h-24 w-[72px] shrink-0" />
                 <span className="text-sm text-[#c8bea9]">Vista de carta: {selectedCard.nombre}</span>
               </div>}
               {selectedCardRuleMessages.map((message, index) => <p key={index} className="mt-3 border border-amber-500/20 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">{message}</p>)}
@@ -531,6 +534,7 @@ export default function ListsPage() {
                 const disallowedEquipped = permittedIds.length
                   ? unit.mejoras.filter((upgrade) => !permittedIds.includes(upgrade.carta_id))
                   : [];
+                const selectedUpgrade = cards.find((item) => item.id === selectedUpgradeIds[unit.carta_id] && item.tipo_carta === "mejora");
                 const unitTotal = unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
                 const portraitUrl = card ? getUnitPortraitUrl(card) : null;
                 const weapons = card ? parseUnitWeapons(card.datos.armas) : [];
@@ -554,6 +558,7 @@ export default function ListsPage() {
                   {unit.mejoras.map((upgrade) => <div key={upgrade.carta_id} className="ml-10 mt-2 flex items-center gap-3 text-sm text-[#c8bea9]"><span className="flex-1">↳ {upgrade.nombre} ({upgrade.tipo_mejora}, {upgrade.puntos} pt)</span><button type="button" onClick={() => removeUpgrade(index, upgrade.carta_id)} className="text-red-300">Quitar</button></div>)}
                   {disallowedEquipped.map((upgrade) => <p key={`disallowed-${upgrade.carta_id}`} className="ml-10 mt-2 text-xs text-amber-200">Aviso: «{upgrade.nombre}» ya equipada no está en las mejoras permitidas actuales.</p>)}
                   {totalSlots > unit.mejoras.length && <div className="ml-10 mt-3 flex flex-wrap gap-2"><select aria-label={`Mejora para ${unit.nombre}`} value={selectedUpgradeIds[unit.carta_id] ?? ""} onChange={(e) => setSelectedUpgradeIds({ ...selectedUpgradeIds, [unit.carta_id]: e.target.value })} className="min-w-[200px] flex-1 border border-[#a58b55]/30 bg-[#1a1915] px-3 py-2 text-sm"><option value="">Mejora compatible...</option>{compatible.map((upgrade) => <option key={upgrade.id} value={upgrade.id}>{upgrade.nombre} · {String(upgrade.datos.tipo_mejora)} · {upgrade.puntos} pt</option>)}</select><button type="button" onClick={() => addUpgrade(index)} disabled={!compatible.length} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875] disabled:opacity-50">Equipar</button></div>}
+                  {selectedUpgrade?.imagen_url && <div className="ml-10 mt-3 flex items-center gap-3 border border-[#a58b55]/20 bg-[#1a1915] p-3"><CardImageViewer key={selectedUpgrade.id} frontUrl={selectedUpgrade.imagen_url} backUrl={typeof selectedUpgrade.datos.reverso_url === "string" ? selectedUpgrade.datos.reverso_url : null} cardName={selectedUpgrade.nombre} className="h-24 w-[72px] shrink-0" /><span className="text-sm text-[#c8bea9]">Vista de mejora: {selectedUpgrade.nombre}</span></div>}
                 </li>;
               })}</ul> : <p className="mt-5 text-sm text-[#817967]">Añade unidades para ver sus categorías y mejoras.</p>}
             </section>

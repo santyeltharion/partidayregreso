@@ -588,6 +588,7 @@ export function CardsTab({ supabase }: Props) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [unitIconFile, setUnitIconFile] = useState<File | null>(null);
+  const [backImageFile, setBackImageFile] = useState<File | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -597,6 +598,7 @@ export function CardsTab({ supabase }: Props) {
   const linkedEditId = useRef<string | null>(null);
   const { url: imagePreviewUrl, choose: chooseImagePreview } = useObjectUrl();
   const { url: unitIconPreviewUrl, choose: chooseUnitIconPreview } = useObjectUrl();
+  const { url: backImagePreviewUrl, choose: chooseBackImagePreview } = useObjectUrl();
 
   const load = useCallback(async () => {
     try {
@@ -641,11 +643,13 @@ export function CardsTab({ supabase }: Props) {
     setDrafts(Object.fromEntries(cardDataFields[type].map((field) => [field.key, dataText(field, card.datos?.[field.key])])));
     setImageFile(null);
     setUnitIconFile(null);
+    setBackImageFile(null);
     chooseImagePreview(null);
     chooseUnitIconPreview(null);
+    chooseBackImagePreview(null);
     setError("");
     setSuccess("");
-  }, [chooseImagePreview, chooseUnitIconPreview]);
+  }, [chooseBackImagePreview, chooseImagePreview, chooseUnitIconPreview]);
 
   useEffect(() => {
     if (!cardsLoaded) return;
@@ -670,6 +674,7 @@ export function CardsTab({ supabase }: Props) {
     ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
     : [];
   const savedUnitIconUrl = typeof form.datos.icono_url === "string" ? form.datos.icono_url : "";
+  const savedBackImageUrl = typeof form.datos.reverso_url === "string" ? form.datos.reverso_url : "";
 
   function reset() {
     setEditingId(null);
@@ -677,8 +682,10 @@ export function CardsTab({ supabase }: Props) {
     setDrafts({});
     setImageFile(null);
     setUnitIconFile(null);
+    setBackImageFile(null);
     chooseImagePreview(null);
     chooseUnitIconPreview(null);
+    chooseBackImagePreview(null);
   }
 
   function changeType(type: CardType) {
@@ -686,6 +693,8 @@ export function CardsTab({ supabase }: Props) {
     setDrafts({});
     setUnitIconFile(null);
     chooseUnitIconPreview(null);
+    setBackImageFile(null);
+    chooseBackImagePreview(null);
   }
 
   function updateField(field: DataField, value: unknown) {
@@ -809,6 +818,15 @@ export function CardsTab({ supabase }: Props) {
         throw new Error("Selecciona un tipo de mejora.");
       }
       let imagen_url = form.imagen_url || null;
+      if (form.tipo_carta === "unidad" || form.tipo_carta === "mejora") {
+        let reverso_url = typeof datos.reverso_url === "string" && datos.reverso_url.trim() ? datos.reverso_url.trim() : null;
+        if (backImageFile) {
+          reverso_url = await uploadImage(supabase, backImageFile, "cartas/reversos");
+          const backImagePath = new URL(reverso_url).pathname.split(`/${bucketName}/`)[1];
+          if (backImagePath) uploadedPaths.push(decodeURIComponent(backImagePath));
+        }
+        datos.reverso_url = reverso_url;
+      }
       if (form.tipo_carta === "unidad" && unitIconFile) {
         const iconUrl = await uploadImage(supabase, unitIconFile, "cartas/iconos");
         const iconPath = new URL(iconUrl).pathname.split(`/${bucketName}/`)[1];
@@ -820,7 +838,7 @@ export function CardsTab({ supabase }: Props) {
         const imagePath = new URL(imagen_url).pathname.split(`/${bucketName}/`)[1];
         if (imagePath) uploadedPaths.push(decodeURIComponent(imagePath));
       }
-      const payload = { nombre: form.nombre.trim(), es_unica: form.es_unica, tipo_carta: form.tipo_carta, faccion: form.faccion || null, puntos: Number(form.puntos), imagen_url, reglas_texto: form.reglas_texto || null, datos };
+      const payload = { nombre: form.nombre.trim(), es_unica: form.es_unica, tipo_carta: form.tipo_carta, faccion: form.faccion.trim() || null, puntos: Number(form.puntos), imagen_url, reglas_texto: form.reglas_texto || null, datos };
       const result = editingId
         ? await supabase.from("cartas").update(payload).eq("id", editingId)
         : await supabase.from("cartas").insert(payload);
@@ -889,6 +907,14 @@ export function CardsTab({ supabase }: Props) {
             <label className="block text-sm text-[#c8bea9]">Subir imagen<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
             {(imagePreviewUrl || form.imagen_url) && <Image src={imagePreviewUrl ?? form.imagen_url} alt="Previsualización de la carta" width={240} height={160} unoptimized className="max-h-40 w-full object-contain bg-[#11110f]" />}
           </>}
+          {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora") && <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
+            <h3 className="font-serif text-lg text-[#d5b875]">Parte trasera (opcional)</h3>
+            <label className="block text-sm text-[#c8bea9]">URL del reverso<input value={savedBackImageUrl} onChange={(e) => { setBackImageFile(null); chooseBackImagePreview(null); updateDataValue("reverso_url", e.target.value); }} className={fieldClass} /></label>
+            <label className="block text-sm text-[#c8bea9]">Subir reverso<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setBackImageFile(file); chooseBackImagePreview(file); }} className={fieldClass} /></label>
+            {(backImagePreviewUrl || savedBackImageUrl) && <div className="relative h-48 w-36 border border-[#a58b55]/30 bg-[#11110f]">
+              <Image src={backImagePreviewUrl ?? savedBackImageUrl} alt="Previsualización de la parte trasera" fill unoptimized className="object-contain p-2" />
+            </div>}
+          </section>}
           <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>
           <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
             {cardDataFields[form.tipo_carta].map((field) => field.key === "categoria" ? (
@@ -989,7 +1015,7 @@ export function CardsTab({ supabase }: Props) {
           const unitPortrait = card.tipo_carta === "unidad" ? getUnitPortraitUrl(card) : null;
           return <article key={card.id} className="flex items-center gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-4">
             {unitPortrait ? <Image src={unitPortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : card.imagen_url ? <Image src={card.imagen_url} alt="" width={56} height={72} unoptimized className="h-[72px] w-14 object-contain bg-[#11110f]" /> : <IconPreview src={factions.find((f) => f.slug === card.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === card.faccion)?.color_hex} />}
-            {card.tipo_carta === "unidad" && card.imagen_url && unitPortrait !== card.imagen_url && <Image src={card.imagen_url} alt={`Imagen de carta de ${card.nombre}`} width={56} height={72} unoptimized className="h-[72px] w-14 object-contain bg-[#11110f]" />}
+            {card.tipo_carta === "unidad" && card.imagen_url && unitPortrait !== card.imagen_url && <Image src={card.imagen_url} alt={`Imagen de carta de ${card.nombre}`} width={72} height={96} unoptimized className="h-24 w-[72px] object-cover" />}
             <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p></div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>

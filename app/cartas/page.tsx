@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { DieMarker } from "@/components/die-marker";
+import { CardImageViewer } from "@/components/card-image-viewer";
 import { SiteShell } from "@/components/site-shell";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import { CARD_TYPE_LABELS, CARD_TYPES, getDefenseDieColor, getUnitPortraitUrl, parseUnitWeapons, type Army, type Card } from "@/lib/game-data";
@@ -63,9 +64,10 @@ export default function CardsCatalogPage() {
   const hasCommonCards = cards.some((card) => !card.faccion?.trim());
 
   const visibleCards = useMemo(() => cards.filter((card) => {
+    const cardFaction = card.faccion?.trim();
     const belongsToArmy = isCommonSelected
-      ? !card.faccion?.trim()
-      : card.faccion === selectedArmySlug;
+      ? !cardFaction
+      : !cardFaction || cardFaction === selectedArmySlug;
     const matchesType = !type || card.tipo_carta === type;
     const searchText = `${card.nombre} ${card.reglas_texto ?? ""} ${card.faccion ?? ""} ${JSON.stringify(card.datos)}`.toLowerCase();
     return belongsToArmy && matchesType && searchText.includes(query.toLowerCase());
@@ -162,7 +164,7 @@ export default function CardsCatalogPage() {
                 const defenseDie = getDefenseDieColor(card.datos.tipo_dado_defensa);
                 return (
                 <li key={card.id} className="overflow-hidden border border-[#a58b55]/25 bg-[#1a1915]">
-                  {card.imagen_url && <div className="flex h-64 items-center justify-center bg-[#11110f] p-3"><Image src={card.imagen_url} alt={`Ilustración de ${card.nombre}`} width={400} height={300} unoptimized className="h-full w-full object-contain" /></div>}
+                  {card.imagen_url && <div className="h-64 bg-[#11110f] p-3"><CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} className="h-full w-full" /></div>}
                   <div className="p-5">
                     <div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3">{portraitUrl && <Image src={portraitUrl} alt={`Icono de ${card.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded-full object-cover" />}<div><p className="text-[11px] uppercase tracking-[0.2em] text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}</p><h3 className="mt-1 font-serif text-xl text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3></div></div><span className="whitespace-nowrap border border-[#a58b55]/40 px-2 py-1 text-sm text-[#d5b875]">{card.puntos} pt</span></div>
                     {card.reglas_texto && <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#aaa18e]">{card.reglas_texto}</p>}
