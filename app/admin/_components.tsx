@@ -11,7 +11,7 @@ import { DieMarker } from "@/components/die-marker";
 import { FallbackIcon } from "@/components/fallback-icon";
 import { KeywordChips } from "@/components/keyword-chips";
 import { SPECIAL_RULES, type SpecialRule } from "@/lib/special-rules";
-import { getKeywordId, KEYWORDS, KEYWORD_GROUP_LABELS, normalizeKeywordValues, type KeywordGroup } from "@/lib/keywords";
+import { getKeywordId, KEYWORDS, normalizeKeywordValues } from "@/lib/keywords";
 import {
   CARD_TYPE_LABELS,
   CARD_TYPES,
@@ -525,16 +525,13 @@ function SpecialRulesPicker({ selectedIds, onChange, title = "Reglas especiales"
 function KeywordPicker({ values, onChange }: { values: string[]; onChange: (values: string[]) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [group, setGroup] = useState<"todas" | KeywordGroup>("todas");
   const searchId = useId();
   const selectedValues = normalizeKeywordValues(values);
   const selectedIds = selectedValues.map(getKeywordId).filter((id): id is string => Boolean(id));
   const unknownValues = selectedValues.filter((value) => !getKeywordId(value));
-  const filteredKeywords = KEYWORDS.filter((keyword) => {
-    const matchesGroup = group === "todas" || keyword.group === group;
-    const matchesSearch = `${keyword.name} ${keyword.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-    return matchesGroup && matchesSearch;
-  });
+  const filteredKeywords = KEYWORDS.filter((keyword) =>
+    `${keyword.name} ${keyword.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
 
   function toggleKeyword(keywordId: string) {
     const nextValues = selectedIds.includes(keywordId)
@@ -573,12 +570,6 @@ function KeywordPicker({ values, onChange }: { values: string[]; onChange: (valu
       {open && <>
         <label htmlFor={searchId} className="sr-only">Buscar palabras clave</label>
         <input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar palabra clave..." className="w-full border border-[#a58b55]/35 bg-[#11110f] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
-        <div role="group" aria-label="Filtrar palabras clave por grupo" className="flex flex-wrap gap-2">
-          {(["todas", "facciones-grupos", "razas-criaturas-lugares"] as const).map((value) => {
-            const label = value === "todas" ? "Todas" : KEYWORD_GROUP_LABELS[value];
-            return <button key={value} type="button" aria-pressed={group === value} onClick={() => setGroup(value)} className={`border px-3 py-1 text-xs ${group === value ? "border-[#d5b875] text-[#e2c47e]" : "border-[#a58b55]/30 text-[#aaa18e]"}`}>{label}</button>;
-          })}
-        </div>
         <ul className="max-h-72 space-y-1 overflow-y-auto pr-1">
           {filteredKeywords.map((keyword) => {
             const selected = selectedIds.includes(keyword.id);
@@ -586,7 +577,6 @@ function KeywordPicker({ values, onChange }: { values: string[]; onChange: (valu
               <button type="button" aria-pressed={selected} onClick={() => toggleKeyword(keyword.id)} className={`flex w-full items-center gap-3 border px-3 py-2 text-left transition ${selected ? "border-[#d5b875]/70 bg-[#29261f]" : "border-[#a58b55]/20 bg-[#11110f] hover:border-[#a58b55]/60"}`}>
                 <span aria-hidden className={`flex h-4 w-4 shrink-0 items-center justify-center border text-[10px] ${selected ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/50"}`}>{selected ? "✓" : ""}</span>
                 <span className="min-w-0 flex-1 text-sm text-[#e5d4ad]">{keyword.name}</span>
-                <span className="text-[10px] uppercase tracking-wider text-[#a58b55]">{KEYWORD_GROUP_LABELS[keyword.group]}</span>
               </button>
             </li>;
           })}
@@ -1181,7 +1171,7 @@ export function CardsTab({ supabase }: Props) {
         const imagePath = new URL(imagen_url).pathname.split(`/${bucketName}/`)[1];
         if (imagePath) uploadedPaths.push(decodeURIComponent(imagePath));
       }
-      const payload = { nombre: form.nombre.trim(), es_unica: form.es_unica, tipo_carta: form.tipo_carta, faccion: form.faccion.trim() || null, puntos: Number(form.puntos), imagen_url, reglas_texto: form.reglas_texto || null, datos };
+      const payload = { nombre: form.nombre.trim(), es_unica: form.es_unica, tipo_carta: form.tipo_carta, faccion: form.faccion.trim() || null, puntos: form.tipo_carta === "mando" ? 0 : Number(form.puntos), imagen_url, reglas_texto: form.reglas_texto || null, datos };
       const result = editingId
         ? await supabase.from("cartas").update(payload).eq("id", editingId)
         : await supabase.from("cartas").insert(payload);
@@ -1239,7 +1229,7 @@ export function CardsTab({ supabase }: Props) {
               </div>;
             })()}
           </div>
-          <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>
+          {form.tipo_carta !== "mando" && <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>}
           {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora" || form.tipo_carta === "mando") && <CardIconEditor
                 label={form.tipo_carta === "unidad" ? "Icono de unidad" : form.tipo_carta === "mejora" ? "Icono de mejora" : "Icono de mando"}
             value={savedCardIconUrl}
@@ -1402,7 +1392,7 @@ export function CardsTab({ supabase }: Props) {
             {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !cardIcon && card.tipo_carta !== "mando" && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
             {(cardIcon || card.tipo_carta === "mando") && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
-            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p><KeywordChips values={card.datos.palabras_clave} className="mt-2" />{card.tipo_carta === "mando" && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"}{card.tipo_carta !== "mando" && ` · ${card.puntos} pt`}</p><KeywordChips values={card.datos.palabras_clave} className="mt-2" />{card.tipo_carta === "mando" && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>
         <Status error={error} success={success} />

@@ -58,7 +58,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
           </div>}
           <div className="space-y-4">
             {!card.imagen_url && !reverseImageUrl && hasCardBack(card.datos) && <button type="button" aria-pressed={showBack} onClick={() => setFlippedCardId(showBack ? null : card.id)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">{showBack ? "Ver anverso" : "Ver reverso"}</button>}
-            <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.es_unica ? " · Única" : ""}</p>
+            {card.tipo_carta === "mando" ? card.es_unica && <p className="text-sm text-[#d5b875]">Única</p> : <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.es_unica ? " · Única" : ""}</p>}
             {showBack ? <>
               <section className="space-y-3">
                 <h3 className="font-serif text-lg text-[#d5b875]">Parte trasera</h3>
