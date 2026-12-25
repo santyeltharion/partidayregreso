@@ -134,7 +134,7 @@ function UpgradeTypeDropdown({ value, onChange }: { value: string; onChange: (va
         }}
         className="flex w-full items-center gap-3 border border-[#a58b55]/40 bg-[#11110f] px-4 py-2 text-left text-[#eee6d5] outline-none focus:border-[#d5b875]"
       >
-        {value ? <FallbackIcon src={currentIconSlug ? `/iconos/mejoras/${currentIconSlug}.png` : undefined} fallback={currentLabel.slice(0, 1)} className="h-10 w-10" /> : <span className="h-10 w-10 shrink-0 rounded-full border border-[#a58b55]/30 bg-[#1a1915]" />}
+        {value ? <FallbackIcon src={currentIconSlug ? `/iconos/mejoras/${currentIconSlug}.png` : undefined} fallback={currentLabel.slice(0, 1)} className="h-10 w-10" /> : <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#4a1212] p-1" />}
         <span className="min-w-0 flex-1 truncate">{currentLabel || "Selecciona un tipo de mejora"}</span>
         <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
       </button>
@@ -216,7 +216,7 @@ function SearchableCardDropdown({ label, value, cards, onChange, placeholder }: 
     <div ref={dropdownRef} className="relative text-sm text-[#c8bea9]">
       <span>{label}</span>
       <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex w-full items-center gap-3 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
-        {value ? <FallbackIcon src={selectedCard?.imagen_url ?? undefined} fallback={(selectedCard?.nombre ?? "…").slice(0, 1)} className="h-9 w-9" /> : <span className="h-9 w-9 shrink-0 rounded-full border border-[#a58b55]/30 bg-[#1a1915]" />}
+        {value ? <FallbackIcon src={selectedCard?.imagen_url ?? undefined} fallback={(selectedCard?.nombre ?? "…").slice(0, 1)} className="h-9 w-9" /> : <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#4a1212] p-1" />}
         <span className="min-w-0 flex-1 truncate">{selectedCard?.nombre ?? (unknownValue ? `Referencia no encontrada: ${value}` : placeholder)}</span>
         <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
       </button>

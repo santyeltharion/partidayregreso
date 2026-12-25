@@ -14,7 +14,7 @@ export function FallbackIcon({ src, fallback = "✦", className = "" }: Props) {
   const showFallback = !src || failedSrc === src;
 
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#a58b55]/50 bg-[#11110f] text-[#d5b875] ${className}`}>
+    <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#a58b55]/50 bg-[#4a1212] p-1 text-[#d5b875] ${className}`}>
       {!showFallback ? (
         <Image
           src={src}
