@@ -276,7 +276,25 @@ function SearchableCardDropdown({ label, value, cards, onChange, placeholder }: 
   );
 }
 
-function SearchableCardMultiSelect({ cards, selectedIds, onChange }: { cards: Card[]; selectedIds: string[]; onChange: (values: string[]) => void }) {
+function SearchableCardMultiSelect({
+  cards,
+  selectedIds,
+  onChange,
+  label = "Mejoras concretas permitidas",
+  description = "Sin selección se permiten todas las mejoras compatibles con las ranuras.",
+  searchPlaceholder = "Buscar mejoras...",
+  emptyLabel = "Todas las compatibles",
+  clearLabel = "Quitar selección (permitir todas las compatibles)",
+}: {
+  cards: Card[];
+  selectedIds: string[];
+  onChange: (values: string[]) => void;
+  label?: string;
+  description?: string;
+  searchPlaceholder?: string;
+  emptyLabel?: string;
+  clearLabel?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -313,30 +331,31 @@ function SearchableCardMultiSelect({ cards, selectedIds, onChange }: { cards: Ca
 
   return (
     <div ref={dropdownRef} className="relative text-sm text-[#c8bea9]">
-      <span>Mejoras concretas permitidas</span>
-      <p className="mt-1 text-xs text-[#817967]">Sin selección se permiten todas las mejoras compatibles con las ranuras.</p>
+      <span>{label}</span>
+      {description && <p className="mt-1 text-xs text-[#817967]">{description}</p>}
       <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex min-h-12 w-full items-center gap-2 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
         <span className="flex items-center -space-x-2">
           {selectedCards.slice(0, 3).map((card) => <FallbackIcon key={card.id} src={card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-8 w-8" />)}
           {missingIds.length > 0 && <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#1a1915] text-xs">?</span>}
         </span>
-        <span className="min-w-0 flex-1 truncate">{selectedIds.length ? `${selectedIds.length} carta(s) seleccionada(s)` : "Todas las compatibles"}</span>
+        <span className="min-w-0 flex-1 truncate">{selectedIds.length ? `${selectedIds.length} carta(s) seleccionada(s)` : emptyLabel}</span>
         <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
       </button>
       {open && <div id={id} className="absolute left-0 right-0 z-40 mt-1 max-h-80 overflow-auto border border-[#a58b55]/50 bg-[#11110f] p-2 shadow-xl">
         <label htmlFor={`${id}-search`} className="sr-only">Buscar mejoras permitidas</label>
-        <input ref={searchRef} id={`${id}-search`} type="search" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar mejoras..." className="mb-2 w-full border border-[#a58b55]/35 bg-[#1a1915] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
-        {selectedIds.length > 0 && <button type="button" onClick={() => onChange([])} className="mb-2 px-3 py-1 text-xs text-[#d5b875] hover:bg-[#29261f]">Quitar selección (permitir todas las compatibles)</button>}
+        <input ref={searchRef} id={`${id}-search`} type="search" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} className="mb-2 w-full border border-[#a58b55]/35 bg-[#1a1915] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
+        {selectedIds.length > 0 && <button type="button" onClick={() => onChange([])} className="mb-2 px-3 py-1 text-xs text-[#d5b875] hover:bg-[#29261f]">{clearLabel}</button>}
         <ul>
           {filteredCards.map((card) => {
             const selected = selectedIds.includes(card.id);
             return <li key={card.id}><button type="button" aria-pressed={selected} onClick={() => toggle(card.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#29261f]">
               <FallbackIcon src={card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
               <span className="min-w-0 flex-1 truncate">{card.nombre}</span>
+              <span className="text-xs text-[#817967]">{CARD_TYPE_LABELS[card.tipo_carta]}</span>
               <span aria-hidden className={`flex h-5 w-5 items-center justify-center border ${selected ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/40"}`}>{selected ? "✓" : ""}</span>
             </button></li>;
           })}
-          {!filteredCards.length && <li className="px-3 py-2 text-[#817967]">No se encontraron mejoras.</li>}
+          {!filteredCards.length && <li className="px-3 py-2 text-[#817967]">No se encontraron cartas.</li>}
         </ul>
         {missingIds.length > 0 && <p className="mt-2 px-3 text-xs text-amber-200">{missingIds.length} referencia(s) seleccionada(s) ya no están disponibles; se conservarán en el JSONB.</p>}
       </div>}
@@ -689,10 +708,12 @@ function emptyCardData(type: CardType) {
     data.tipo_dado_defensa = "blanco";
     data.depende_de = "";
     data.imposible_si = "";
+    data.sequito = [];
     data.es_aliado = false;
     data.es_contrapartida = false;
     data.tiene_defecto = false;
     data.es_comandante_campo = false;
+    data.solitario = false;
     data.mejoras_permitidas = [];
   }
   return data;
@@ -817,6 +838,12 @@ export function CardsTab({ supabase }: Props) {
   const permittedUpgradeIds = Array.isArray(form.datos.mejoras_permitidas)
     ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
     : [];
+  const entourageIds = Array.isArray(form.datos.sequito)
+    ? [...new Set(form.datos.sequito.filter((value): value is string => typeof value === "string"))]
+    : typeof form.datos.sequito === "string" && form.datos.sequito.trim()
+      ? [form.datos.sequito.trim()]
+      : [];
+  const entourageCards = cards.filter((card) => card.tipo_carta === "unidad" || card.tipo_carta === "mejora");
   const specialRuleIds = Array.isArray(form.datos.reglas_especiales)
     ? form.datos.reglas_especiales.filter((value): value is string => typeof value === "string")
     : [];
@@ -917,10 +944,12 @@ export function CardsTab({ supabase }: Props) {
       parsed.defensa = null;
       parsed.depende_de = typeof form.datos.depende_de === "string" && form.datos.depende_de ? form.datos.depende_de : null;
       parsed.imposible_si = typeof form.datos.imposible_si === "string" && form.datos.imposible_si ? form.datos.imposible_si : null;
+      parsed.sequito = entourageIds;
       parsed.es_aliado = Boolean(form.datos.es_aliado);
       parsed.es_contrapartida = Boolean(form.datos.es_contrapartida);
       parsed.tiene_defecto = Boolean(form.datos.tiene_defecto);
       parsed.es_comandante_campo = Boolean(form.datos.es_comandante_campo);
+      parsed.solitario = form.datos.solitario === true;
       parsed.mejoras_permitidas = Array.isArray(form.datos.mejoras_permitidas)
         ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
         : [];
@@ -1140,6 +1169,16 @@ export function CardsTab({ supabase }: Props) {
                   <SearchableCardDropdown label="Depende de" value={String(form.datos.depende_de ?? "")} cards={unitCards} placeholder="No depende de otra unidad" onChange={(value) => updateDataValue("depende_de", value)} />
                   <SearchableCardDropdown label="Imposible si" value={String(form.datos.imposible_si ?? "")} cards={conflictCards} placeholder="Sin incompatibilidad" onChange={(value) => updateDataValue("imposible_si", value)} />
                 </div>
+                <SearchableCardMultiSelect
+                  cards={entourageCards}
+                  selectedIds={entourageIds}
+                  onChange={(values) => updateDataValue("sequito", values)}
+                  label="Séquito"
+                  description="Selecciona las cartas de unidad o mejora que forman parte de este séquito."
+                  searchPlaceholder="Buscar unidades y mejoras..."
+                  emptyLabel="Sin cartas seleccionadas"
+                  clearLabel="Quitar todas las cartas del séquito"
+                />
                 <p className="text-xs text-[#817967]">La dependencia requiere que la unidad elegida ya esté en la lista. La incompatibilidad también comprueba mejoras y cartas del mazo de mando.</p>
               </section>
               <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />
@@ -1152,6 +1191,7 @@ export function CardsTab({ supabase }: Props) {
                     ["es_contrapartida", "¿Es contrapartida?"],
                     ["tiene_defecto", "¿Tiene defecto?"],
                     ["es_comandante_campo", "¿Comandante de campo?"],
+                    ["solitario", "Solitario"],
                   ].map(([key, label]) => <label key={key} className="flex items-center justify-between gap-3 border border-[#a58b55]/20 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
                     <span>{label}</span>
                     <span className="flex items-center gap-2"><span className="text-xs text-[#a58b55]">{form.datos[key] ? "Sí" : "No"}</span><input type="checkbox" checked={Boolean(form.datos[key])} onChange={(event) => updateDataValue(key, event.target.checked)} /></span>

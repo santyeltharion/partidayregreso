@@ -2,10 +2,11 @@
 
 import { useEffect } from "react";
 import { CardImageViewer } from "@/components/card-image-viewer";
+import { CardEscortList } from "@/components/card-escort-list";
 import { KeywordChips } from "@/components/keyword-chips";
 import type { Card } from "@/lib/game-data";
 
-export function CardDetailsDialog({ card, onClose }: { card: Card | null; onClose: () => void }) {
+export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | null; cards?: Card[]; onClose: () => void }) {
   useEffect(() => {
     if (!card) return;
     function closeOnEscape(event: KeyboardEvent) {
@@ -33,7 +34,9 @@ export function CardDetailsDialog({ card, onClose }: { card: Card | null; onClos
           </div>}
           <div className="space-y-4">
             <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.es_unica ? " · Única" : ""}</p>
+            {card.tipo_carta === "unidad" && card.datos.solitario === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Solitario</p>}
             {card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
+            <CardEscortList values={card.datos.sequito} cards={cards} />
             <KeywordChips values={card.datos.palabras_clave} />
           </div>
         </div>

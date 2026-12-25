@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { DieMarker } from "@/components/die-marker";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardDetailsDialog } from "@/components/card-details-dialog";
+import { CardEscortList } from "@/components/card-escort-list";
 import { KeywordChips } from "@/components/keyword-chips";
 import { SiteShell } from "@/components/site-shell";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
@@ -171,9 +172,10 @@ export default function CardsCatalogPage() {
                   <div className="p-5">
                     <div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3">{portraitUrl && <Image src={portraitUrl} alt={`Icono de ${card.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded-full object-cover" />}<div><p className="text-[11px] uppercase tracking-[0.2em] text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}</p><h3 className="mt-1 font-serif text-xl text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3></div></div><span className="whitespace-nowrap border border-[#a58b55]/40 px-2 py-1 text-sm text-[#d5b875]">{card.puntos} pt</span></div>
                     {card.reglas_texto && <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#aaa18e]">{card.reglas_texto}</p>}
+                    <CardEscortList values={card.datos.sequito} cards={cards} className="mt-4" />
                     <KeywordChips values={card.datos.palabras_clave} className="mt-4" />
                     {Object.keys(card.datos ?? {}).length > 0 && <dl className="mt-4 grid grid-cols-2 gap-2 border-t border-[#a58b55]/20 pt-4 text-xs">{Object.entries(card.datos).filter(([key, value]) => value != null && value !== "" && !["armas", "icono_url", "palabras_clave", "mejoras_slots", "ranuras_mejora", "depende_de", "imposible_si", "mejoras_permitidas", "tipo_dado_defensa", "incrementos_ataque", "incrementos_defensa", "resistencia", "defensa"].includes(key) && typeof value !== "object").slice(0, 8).map(([key, value]) => <div key={key}><dt className="text-[#817967]">{key.replaceAll("_", " ")}</dt><dd className="mt-1 text-[#d1c5aa]">{typeof value === "boolean" ? value ? "Sí" : "No" : String(value)}</dd></div>)}</dl>}
-                    {card.tipo_carta === "unidad" && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#a58b55]/20 pt-4 text-xs text-[#c8bea9]"><span className="inline-flex items-center gap-2"><DieMarker color={defenseDie} shape="cuadrado" decorative />Defensa: {defenseDie === "rojo" ? "Rojo" : "Blanco"}</span>{attackIncrement && <span>Ataque: {attackIncrement}</span>}{defenseIncrement && <span>Incremento en defensa: {defenseIncrement}</span>}</div>}
+                    {card.tipo_carta === "unidad" && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#a58b55]/20 pt-4 text-xs text-[#c8bea9]"><span className="inline-flex items-center gap-2"><DieMarker color={defenseDie} shape="cuadrado" decorative />Defensa: {defenseDie === "rojo" ? "Rojo" : "Blanco"}</span>{attackIncrement && <span>Ataque: {attackIncrement}</span>}{defenseIncrement && <span>Incremento en defensa: {defenseIncrement}</span>}{card.datos.solitario === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Solitario</span>}</div>}
                     {weapons.length > 0 && <section className="mt-4 border-t border-[#a58b55]/20 pt-4"><h4 className="text-xs font-semibold uppercase tracking-wider text-[#d5b875]">Armas</h4><ul className="mt-2 space-y-3">{weapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-xs text-[#c8bea9]"><div className="flex flex-wrap items-center gap-2"><p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{weapon.tipo_ataque === "Ataque a distancia" ? ` (${weapon.alcance_min}-${weapon.alcance_max})` : ""}</p>{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</div><div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>{weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}</li>)}</ul></section>}
                     <div className="mt-5 flex flex-wrap gap-2">
                       <button type="button" onClick={() => setDetailCard(card)} className="border border-[#a58b55]/35 px-3 py-2 text-xs text-[#c5a96b] transition hover:border-[#d5b875] hover:text-[#e2c47e]">Ver carta</button>
@@ -187,7 +189,7 @@ export default function CardsCatalogPage() {
           </section>
         )}
       </main>
-      <CardDetailsDialog card={detailCard} onClose={() => setDetailCard(null)} />
+      <CardDetailsDialog card={detailCard} cards={cards} onClose={() => setDetailCard(null)} />
     </SiteShell>
   );
 }
