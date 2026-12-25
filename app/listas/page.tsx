@@ -8,6 +8,7 @@ import { SiteShell } from "@/components/site-shell";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import {
   CATEGORY_LABELS,
+  CATEGORY_ICON_SLUGS,
   getDefenseDieColor,
   getUnitPortraitUrl,
   LIST_LIMITS,
@@ -476,7 +477,7 @@ export default function ListsPage() {
         <p className="mt-3 text-[#aaa18e]">Construye una fuerza, valida sus límites y guárdala para continuar más tarde.</p>
 
         <section aria-label="Unidades por categoría" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {UNIT_CATEGORIES.map((category) => <div key={category.id} className="flex items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-3"><FallbackIcon src={`/iconos/categorias/${category.id}.png`} fallback={category.label.slice(0, 1)} className="h-11 w-11" /><span className="min-w-0 flex-1 text-sm text-[#c8bea9]">{category.label}</span><span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#c5a96b] bg-[#11110f] text-sm font-semibold text-[#e2c47e]" aria-label={`${category.label}: ${categoryCounts[category.id]}`}>{categoryCounts[category.id]}</span></div>)}
+          {UNIT_CATEGORIES.map((category) => <div key={category.id} className="flex items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-3"><FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[category.id]}.png`} fallback={category.label.slice(0, 1)} className="h-11 w-11" /><span className="min-w-0 flex-1 text-sm text-[#c8bea9]">{category.label}</span><span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#c5a96b] bg-[#11110f] text-sm font-semibold text-[#e2c47e]" aria-label={`${category.label}: ${categoryCounts[category.id]}`}>{categoryCounts[category.id]}</span></div>)}
         </section>
 
         {error && <p role="alert" className="mt-6 border border-red-400/40 bg-red-950/30 px-4 py-3 text-red-200">{error}</p>}
@@ -537,7 +538,7 @@ export default function ListsPage() {
                 const defenseIncrement = typeof card?.datos.incrementos_defensa === "string" ? card.datos.incrementos_defensa : "";
                 const defenseDie = getDefenseDieColor(card?.datos.tipo_dado_defensa);
                 return <li key={`${unit.carta_id}-${index}`} className="border border-[#a58b55]/20 bg-[#11110f] p-4">
-                  <div className="flex flex-wrap items-center gap-3">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${unit.categoria}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
+                  <div className="flex flex-wrap items-center gap-3">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
                   <div className="ml-15 mt-2 flex flex-wrap items-center gap-3 text-xs text-[#aaa18e]">
                     <span className="inline-flex items-center gap-2"><DieMarker color={defenseDie} shape="cuadrado" decorative />Defensa: {defenseDie === "rojo" ? "Rojo" : "Blanco"}</span>
                     {attackIncrement && <span>Ataque: {attackIncrement}</span>}

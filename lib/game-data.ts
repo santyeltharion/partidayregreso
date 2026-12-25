@@ -17,6 +17,14 @@ export const UNIT_CATEGORIES: Array<{ id: Category; label: string }> = [
   { id: "comandante", label: "Comandante" },
 ];
 
+export const CATEGORY_ICON_SLUGS: Record<Category, string> = {
+  comandante: "comandante",
+  basica: "basica",
+  especial: "especial",
+  apoyo: "apoyo",
+  pesada: "apoyo-pesado",
+};
+
 export const UPGRADE_CATEGORIES = [
   { slug: "anillo", label: "Anillo" },
   { slug: "arma", label: "Arma" },

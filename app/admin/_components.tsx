@@ -19,6 +19,7 @@ import {
   parseUnitWeapons,
   slugify,
   UNIT_CATEGORIES,
+  CATEGORY_ICON_SLUGS,
   UPGRADE_CATEGORIES,
   WEAPON_ATTACK_TYPES,
 } from "@/lib/game-data";
@@ -499,13 +500,12 @@ type DataField = { key: string; label: string; kind: FieldKind; optional?: boole
 const cardDataFields: Record<CardType, DataField[]> = {
   unidad: [
     { key: "categoria", label: "Categoría", kind: "select", options: ["comandante", "basica", "especial", "apoyo", "pesada"] },
-    { key: "tipo_unidad", label: "Tipo de unidad", kind: "text" },
+    { key: "tipo_unidad", label: "Tipo de unidad", kind: "select", options: ["Infantería", "Bestia", "Caballería", "Monstruo", "Máquina de asedio", "Carro de guerra"] },
     { key: "palabras_clave", label: "Palabras clave (una por línea)", kind: "list" },
     { key: "integrantes", label: "Integrantes", kind: "number" },
     { key: "heridas", label: "Heridas", kind: "number" },
     { key: "valor", label: "Valor", kind: "number" },
     { key: "velocidad", label: "Velocidad", kind: "number" },
-    { key: "defensa", label: "Defensa", kind: "text" },
     { key: "incrementos_ataque", label: "Incremento en ataque", kind: "select", options: ["", "Incremento a impacto", "Incremento a crítico"], optional: true },
     { key: "incrementos_defensa", label: "Incremento en defensa", kind: "select", options: ["", "Incremento a bloqueo"], optional: true },
   ],
@@ -631,6 +631,7 @@ export function CardsTab({ supabase }: Props) {
         ? typeof card.datos.icono_url === "string" ? card.datos.icono_url : ""
         : card.imagen_url ?? "";
       datos.tipo_dado_defensa = getDefenseDieColor(datos.tipo_dado_defensa);
+      if (typeof datos.tipo_unidad !== "string" || !datos.tipo_unidad.trim()) datos.tipo_unidad = "Infantería";
     }
     if (type === "mejora" && typeof datos.tipo_mejora === "string") {
       datos.tipo_mejora = findUpgradeCategory(datos.tipo_mejora)?.slug ?? datos.tipo_mejora;
@@ -756,6 +757,7 @@ export function CardsTab({ supabase }: Props) {
       parsed.ranuras_mejora = Object.entries(slotCounts).flatMap(([slug, count]) => Array.from({ length: count }, () => slug));
       parsed.armas = serializeUnitWeapons(form.datos.armas);
       parsed.icono_url = typeof form.datos.icono_url === "string" && form.datos.icono_url.trim() ? form.datos.icono_url.trim() : null;
+      parsed.defensa = null;
       parsed.depende_de = typeof form.datos.depende_de === "string" && form.datos.depende_de ? form.datos.depende_de : null;
       parsed.imposible_si = typeof form.datos.imposible_si === "string" && form.datos.imposible_si ? form.datos.imposible_si : null;
       parsed.es_aliado = Boolean(form.datos.es_aliado);
@@ -893,12 +895,12 @@ export function CardsTab({ supabase }: Props) {
               <div key={field.key} className="text-sm text-[#c8bea9]">
                 <p>{field.label}</p>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {UNIT_CATEGORIES.map((category) => <button key={category.id} type="button" aria-pressed={form.datos.categoria === category.id} onClick={() => updateField(field, category.id)} className={`flex items-center gap-3 border p-3 text-left transition ${form.datos.categoria === category.id ? "border-[#d5b875] bg-[#29261f] text-[#e2c47e]" : "border-[#a58b55]/30 text-[#c8bea9] hover:border-[#a58b55]"}`}><FallbackIcon src={`/iconos/categorias/${category.id}.png`} fallback={category.label.slice(0, 1)} className="h-11 w-11" /><span>{category.label}</span></button>)}
+                  {UNIT_CATEGORIES.map((category) => <button key={category.id} type="button" aria-pressed={form.datos.categoria === category.id} onClick={() => updateField(field, category.id)} className={`flex items-center gap-3 border p-3 text-left transition ${form.datos.categoria === category.id ? "border-[#d5b875] bg-[#29261f] text-[#e2c47e]" : "border-[#a58b55]/30 text-[#c8bea9] hover:border-[#a58b55]"}`}><FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[category.id]}.png`} fallback={category.label.slice(0, 1)} className="h-11 w-11" /><span>{category.label}</span></button>)}
                 </div>
               </div>
             ) : field.key === "tipo_mejora" ? (
               <div key={field.key} className="text-sm text-[#c8bea9]"><span>{field.label}</span><UpgradeTypeDropdown value={String(form.datos.tipo_mejora ?? "")} onChange={(value) => updateField(field, value)} /></div>
-            ) : <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{field.optional && typeof form.datos[field.key] === "string" && String(form.datos[field.key]).length > 0 && !field.options?.includes(String(form.datos[field.key])) && <option value={String(form.datos[field.key])}>Mantener valor existente: {String(form.datos[field.key])}</option>}{field.options?.map((option) => <option key={option} value={option}>{option || "Vacío"}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
+            ) : <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{typeof form.datos[field.key] === "string" && String(form.datos[field.key]).length > 0 && !field.options?.includes(String(form.datos[field.key])) && <option value={String(form.datos[field.key])}>Mantener valor existente: {String(form.datos[field.key])}</option>}{field.options?.map((option) => <option key={option} value={option}>{option || "Vacío"}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
             {form.tipo_carta === "unidad" && <>
               <section className="space-y-2 border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Dado de defensa</h3>
