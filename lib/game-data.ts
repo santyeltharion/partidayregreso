@@ -78,6 +78,7 @@ export const WEAPON_ATTACK_TYPES = [
 
 export type WeaponAttackType = (typeof WEAPON_ATTACK_TYPES)[number];
 export type WeaponDice = { blanco: number; rojo: number; negro: number };
+export type DefenseDieColor = "blanco" | "rojo";
 export type UnitWeapon = {
   nombre: string;
   tipo_ataque: string;
@@ -85,6 +86,7 @@ export type UnitWeapon = {
   alcance_max: number;
   dados: WeaponDice;
   reglas: string;
+  gana_incremento_impacto: boolean;
   extra?: Record<string, unknown>;
   dados_original?: unknown;
   alcance_original?: unknown;
@@ -148,7 +150,7 @@ function normalizeWeaponAttackType(value: unknown) {
 export function parseUnitWeapons(value: unknown): UnitWeapon[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isRecord).map((weapon) => {
-    const { nombre, tipo_ataque, alcance, dados, reglas, ...extra } = weapon;
+    const { nombre, tipo_ataque, alcance, dados, reglas, gana_incremento_impacto, ...extra } = weapon;
     const range = parseWeaponRange(alcance);
     return {
       nombre: typeof nombre === "string" ? nombre : "",
@@ -159,6 +161,7 @@ export function parseUnitWeapons(value: unknown): UnitWeapon[] {
       reglas: Array.isArray(reglas)
         ? reglas.filter((rule): rule is string => typeof rule === "string").join("\n")
         : typeof reglas === "string" ? reglas : "",
+      gana_incremento_impacto: gana_incremento_impacto === true,
       extra,
       dados_original: dados,
       alcance_original: alcance,
@@ -166,8 +169,10 @@ export function parseUnitWeapons(value: unknown): UnitWeapon[] {
   });
 }
 
-export function formatWeaponDice(dice: WeaponDice) {
-  return `Blanco ${dice.blanco} · Rojo ${dice.rojo} · Negro ${dice.negro}`;
+export function getDefenseDieColor(value: unknown): DefenseDieColor {
+  if (typeof value !== "string") return "blanco";
+  const normalized = slugify(value);
+  return normalized === "rojo" || normalized === "red" ? "rojo" : "blanco";
 }
 
 export function getUnitPortraitUrl(card: Card) {

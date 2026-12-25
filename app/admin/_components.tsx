@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { DieMarker } from "@/components/die-marker";
 import { FallbackIcon } from "@/components/fallback-icon";
 import {
   CARD_TYPE_LABELS,
@@ -13,6 +14,7 @@ import {
   type ListContent,
   type UnitWeapon,
   getUpgradeSlotCounts,
+  getDefenseDieColor,
   getUnitPortraitUrl,
   parseUnitWeapons,
   slugify,
@@ -63,15 +65,17 @@ const emptyWeapon = (): UnitWeapon => ({
   alcance_max: 0,
   dados: { blanco: 0, rojo: 0, negro: 0 },
   reglas: "",
+  gana_incremento_impacto: false,
 });
 
 function serializeUnitWeapons(value: unknown) {
   return parseUnitWeapons(value)
-    .filter((weapon) => weapon.nombre.trim() || weapon.reglas.trim() || Object.values(weapon.dados).some(Boolean) || weapon.alcance_min > 0 || weapon.alcance_max > 0)
+    .filter((weapon) => weapon.nombre.trim() || weapon.reglas.trim() || weapon.gana_incremento_impacto || Object.values(weapon.dados).some(Boolean) || weapon.alcance_min > 0 || weapon.alcance_max > 0)
     .map((weapon) => ({
       ...weapon.extra,
       nombre: weapon.nombre.trim(),
       tipo_ataque: weapon.tipo_ataque,
+      gana_incremento_impacto: weapon.gana_incremento_impacto,
       alcance: weapon.tipo_ataque === "Ataque a distancia" || weapon.alcance_min || weapon.alcance_max
         ? `${weapon.alcance_min}-${weapon.alcance_max}`
         : weapon.alcance_original ?? "",
@@ -499,7 +503,6 @@ const cardDataFields: Record<CardType, DataField[]> = {
     { key: "palabras_clave", label: "Palabras clave (una por línea)", kind: "list" },
     { key: "integrantes", label: "Integrantes", kind: "number" },
     { key: "heridas", label: "Heridas", kind: "number" },
-    { key: "resistencia", label: "Resistencia", kind: "number", optional: true },
     { key: "valor", label: "Valor", kind: "number" },
     { key: "velocidad", label: "Velocidad", kind: "number" },
     { key: "defensa", label: "Defensa", kind: "text" },
@@ -539,6 +542,7 @@ function emptyCardData(type: CardType) {
     data.mejoras_slots = Object.fromEntries(UPGRADE_CATEGORIES.map(({ slug }) => [slug, 0]));
     data.armas = [];
     data.icono_url = "";
+    data.tipo_dado_defensa = "blanco";
     data.depende_de = "";
     data.imposible_si = "";
     data.es_aliado = false;
@@ -626,6 +630,7 @@ export function CardsTab({ supabase }: Props) {
       datos.icono_url = Object.hasOwn(card.datos, "icono_url")
         ? typeof card.datos.icono_url === "string" ? card.datos.icono_url : ""
         : card.imagen_url ?? "";
+      datos.tipo_dado_defensa = getDefenseDieColor(datos.tipo_dado_defensa);
     }
     if (type === "mejora" && typeof datos.tipo_mejora === "string") {
       datos.tipo_mejora = findUpgradeCategory(datos.tipo_mejora)?.slug ?? datos.tipo_mejora;
@@ -895,13 +900,22 @@ export function CardsTab({ supabase }: Props) {
               <div key={field.key} className="text-sm text-[#c8bea9]"><span>{field.label}</span><UpgradeTypeDropdown value={String(form.datos.tipo_mejora ?? "")} onChange={(value) => updateField(field, value)} /></div>
             ) : <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{field.optional && typeof form.datos[field.key] === "string" && String(form.datos[field.key]).length > 0 && !field.options?.includes(String(form.datos[field.key])) && <option value={String(form.datos[field.key])}>Mantener valor existente: {String(form.datos[field.key])}</option>}{field.options?.map((option) => <option key={option} value={option}>{option || "Vacío"}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
             {form.tipo_carta === "unidad" && <>
+              <section className="space-y-2 border-t border-[#a58b55]/20 pt-4">
+                <h3 className="font-serif text-lg text-[#d5b875]">Dado de defensa</h3>
+                <div role="group" aria-label="Tipo de dado de defensa" className="flex flex-wrap gap-3">
+                  {(["blanco", "rojo"] as const).map((color) => <button key={color} type="button" aria-label={`Dado ${color}`} aria-pressed={getDefenseDieColor(form.datos.tipo_dado_defensa) === color} onClick={() => updateDataValue("tipo_dado_defensa", color)} className={`inline-flex items-center gap-2 border px-3 py-2 text-sm ${getDefenseDieColor(form.datos.tipo_dado_defensa) === color ? "border-[#d5b875] bg-[#29261f] text-[#e2c47e]" : "border-[#a58b55]/30 text-[#c8bea9]"}`}>
+                    <DieMarker color={color} shape="cuadrado" decorative />
+                    {color === "blanco" ? "Blanco" : "Rojo"}
+                  </button>)}
+                </div>
+              </section>
               <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="font-serif text-lg text-[#d5b875]">Armas</h3>
                   <button type="button" onClick={addWeapon} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">+ Añadir arma</button>
                 </div>
                 {parseUnitWeapons(form.datos.armas).map((weapon, index) => <fieldset key={index} className="space-y-3 border border-[#a58b55]/25 bg-[#11110f] p-4">
-                  <legend className="px-2 text-sm text-[#c8bea9]">Arma {index + 1}</legend>
+                  <legend className="flex items-center gap-2 px-2 text-sm text-[#c8bea9]">Arma {index + 1}{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/35 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</legend>
                   <div className="flex items-end gap-3">
                     <label className="min-w-0 flex-1 text-sm text-[#c8bea9]">Nombre del arma<input value={weapon.nombre} onChange={(event) => updateWeapon(index, { nombre: event.target.value })} className={fieldClass} /></label>
                     <button type="button" onClick={() => removeWeapon(index)} aria-label={`Eliminar arma ${index + 1}`} className="mb-0.5 border border-red-400/40 px-3 py-3 text-sm text-red-300">Eliminar</button>
@@ -916,20 +930,20 @@ export function CardsTab({ supabase }: Props) {
                   </div>}
                   <fieldset>
                     <legend className="text-sm text-[#c8bea9]">Dados</legend>
-                    <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                    <div className="mt-2 grid gap-3 sm:grid-cols-3">
                       {([
-                        { color: "blanco", label: "Blanco", fill: "#f5f2e8", border: "#a58b55" },
-                        { color: "rojo", label: "Rojo", fill: "#d33b34", border: "#ef8c81" },
-                        { color: "negro", label: "Negro", fill: "#171717", border: "#aaa18e" },
-                      ] as const).map(({ color, label, fill, border }) => <div key={color} className="flex items-center gap-2 border border-[#a58b55]/20 px-2 py-2">
-                        <span aria-hidden className="h-3 w-3 rotate-45 border" style={{ backgroundColor: fill, borderColor: border }} />
-                        <span className="min-w-12 text-xs text-[#c8bea9]">{label}</span>
-                        <button type="button" aria-label={`Quitar un dado ${label.toLowerCase()}`} onClick={() => updateWeaponDice(index, color, Math.max(0, weapon.dados[color] - 1))} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">−</button>
-                        <input type="number" min="0" step="1" aria-label={`Dados ${label.toLowerCase()}`} value={weapon.dados[color]} onChange={(event) => updateWeaponDice(index, color, Math.max(0, Math.floor(Number(event.target.value) || 0)))} className="w-14 border border-[#a58b55]/30 bg-[#1a1915] px-1 py-1 text-center text-sm" />
-                        <button type="button" aria-label={`Añadir un dado ${label.toLowerCase()}`} onClick={() => updateWeaponDice(index, color, weapon.dados[color] + 1)} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">+</button>
+                        { color: "blanco", plural: "blancos" },
+                        { color: "rojo", plural: "rojos" },
+                        { color: "negro", plural: "negros" },
+                      ] as const).map(({ color, plural }) => <div key={color} role="group" aria-label={`Dados ${plural}`} title={`Dados ${plural}`} className="flex items-center gap-2 border border-[#a58b55]/20 px-2 py-2">
+                        <DieMarker color={color} decorative />
+                        <button type="button" aria-label={`Quitar un dado ${plural}`} onClick={() => updateWeaponDice(index, color, Math.max(0, weapon.dados[color] - 1))} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">−</button>
+                        <input type="number" min="0" step="1" aria-label={`Cantidad de dados ${plural}`} value={weapon.dados[color]} onChange={(event) => updateWeaponDice(index, color, Math.max(0, Math.floor(Number(event.target.value) || 0)))} className="w-14 border border-[#a58b55]/30 bg-[#1a1915] px-1 py-1 text-center text-sm" />
+                        <button type="button" aria-label={`Añadir un dado ${plural}`} onClick={() => updateWeaponDice(index, color, weapon.dados[color] + 1)} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">+</button>
                       </div>)}
                     </div>
                   </fieldset>
+                  <label className="flex items-center gap-2 text-sm text-[#c8bea9]"><input type="checkbox" checked={weapon.gana_incremento_impacto} onChange={(event) => updateWeapon(index, { gana_incremento_impacto: event.target.checked })} />Gana Incremento a impacto</label>
                   <label className="block text-sm text-[#c8bea9]">Reglas del arma (opcional)<textarea rows={2} value={weapon.reglas} onChange={(event) => updateWeapon(index, { reglas: event.target.value })} className={fieldClass} /></label>
                 </fieldset>)}
                 {!parseUnitWeapons(form.datos.armas).length && <p className="text-xs text-[#817967]">No hay armas añadidas; este campo puede dejarse vacío.</p>}
