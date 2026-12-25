@@ -18,3 +18,14 @@ export function getSupabaseClient() {
 
   return supabase;
 }
+
+export function getCardsPermissionHint(error: { code?: string; message: string }) {
+  if (
+    error.code !== "42501" &&
+    !/permission denied for table cartas|row.level security|row-level security/i.test(error.message)
+  ) {
+    return null;
+  }
+
+  return "Supabase denegó la lectura de public.cartas. /listas consulta desde el navegador con NEXT_PUBLIC_SUPABASE_ANON_KEY (o el JWT authenticated si hay sesión); no consulta desde servidor ni usa service_role. Comprueba GRANT SELECT para los roles previstos y una política RLS SELECT. Para una lista pública, anon necesita acceso; si no debe ser pública, exige sesión y limita el acceso a authenticated. «permission denied for table» suele indicar un GRANT ausente; RLS sin política SELECT normalmente devuelve cero filas.";
+}

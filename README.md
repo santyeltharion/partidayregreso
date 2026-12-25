@@ -13,7 +13,7 @@ El proyecto espera el esquema activo:
 - `entradas_blog`: `id`, `titulo`, `slug`, `resumen`, `contenido`, `imagen_url`, `publicado`, `created_at`.
 - `ejercitos`: `id`, `nombre`, `modo`, `faccion`, `limite_puntos`, `contenido` (`jsonb`). Las marcas `es_oficial` y `es_destacada` se almacenan dentro de ese JSONB, sin columnas adicionales.
 
-Los campos de `cartas.datos` siguen las estructuras compartidas para cada tipo; en unidades, `categoria` y `ranuras_mejora` alimentan las validaciones del creador de listas. Los slugs guardados en `facciones.aliados` delimitan las alianzas admitidas entre ejércitos.
+Los campos de `cartas.datos` siguen las estructuras compartidas para cada tipo; en unidades, `categoria` y `mejoras_slots` (objeto de slug a cantidad) alimentan el creador de listas. `ranuras_mejora` se conserva como formato compatible con cartas existentes. `cartas.imagen_url` sirve también como icono de unidad en las listas. Las reglas de unidades se guardan en JSONB: `depende_de` y `imposible_si` contienen IDs de cartas; `es_aliado`, `es_contrapartida`, `tiene_defecto` y `es_comandante_campo` son booleanos; `mejoras_permitidas` es una lista de IDs de cartas de mejora. Si `mejoras_permitidas` está ausente o vacía, se permiten todas las mejoras que encajen en las ranuras. No se requieren columnas SQL nuevas. Los slugs guardados en `facciones.aliados` delimitan las alianzas admitidas entre ejércitos.
 
 Para almacenar las portadas de ejércitos, aplica la migración `supabase/migrations/20261224160000_add_faction_cover.sql` (añade `imagen_portada_url` a `public.facciones`). Los slugs se generan automáticamente al crear un ejército y se conservan al editarlo para no romper las referencias de cartas y listas.
 

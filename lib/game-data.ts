@@ -9,6 +9,43 @@ export const CARD_TYPES = [
 export type CardType = (typeof CARD_TYPES)[number];
 export type Category = "comandante" | "basica" | "especial" | "apoyo" | "pesada";
 
+export const UNIT_CATEGORIES: Array<{ id: Category; label: string }> = [
+  { id: "basica", label: "Básica" },
+  { id: "especial", label: "Especial" },
+  { id: "apoyo", label: "Apoyo" },
+  { id: "pesada", label: "Apoyo Pesado" },
+  { id: "comandante", label: "Comandante" },
+];
+
+export const UPGRADE_CATEGORIES = [
+  { slug: "anillo", label: "Anillo" },
+  { slug: "arma", label: "Arma" },
+  { slug: "armadura", label: "Armadura" },
+  { slug: "dotacion", label: "Dotación" },
+  { slug: "dragon", label: "Dragón" },
+  { slug: "estandarte", label: "Estandarte" },
+  { slug: "fauna-y-flora", label: "Fauna y Flora" },
+  { slug: "heroe", label: "Héroe" },
+  { slug: "hechizo-de-consternacion", label: "Hechizo de Consternación" },
+  { slug: "hechizo-de-destruccion", label: "Hechizo de Destrucción" },
+  { slug: "hechizo-de-hielo", label: "Hechizo de Hielo" },
+  { slug: "hechizo-de-luz", label: "Hechizo de Luz" },
+  { slug: "hechizo-de-naturaleza", label: "Hechizo de Naturaleza" },
+  { slug: "hechizo-de-oscuridad", label: "Hechizo de Oscuridad" },
+  { slug: "montura", label: "Montura" },
+  { slug: "mumak", label: "Mumak" },
+  { slug: "municion", label: "Munición" },
+  { slug: "musica", label: "Música" },
+  { slug: "numenor", label: "Númenor" },
+  { slug: "objeto", label: "Objeto" },
+  { slug: "palantir", label: "Palantir" },
+  { slug: "regalo-elfico", label: "Regalo Élfico" },
+  { slug: "tripulacion", label: "Tripulación" },
+  { slug: "espectro", label: "Espectro" },
+  { slug: "hogar-enano", label: "Hogar Enano" },
+  { slug: "tribu-orca", label: "Tribu Orca" },
+] as const;
+
 export type Army = {
   id: string;
   nombre: string;
@@ -67,8 +104,34 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   basica: "Básica",
   especial: "Especial",
   apoyo: "Apoyo",
-  pesada: "Pesada",
+  pesada: "Apoyo Pesado",
 };
+
+export function getUpgradeSlotCounts(data: Record<string, unknown>) {
+  const counts: Record<string, number> = {};
+  const savedCounts = data.mejoras_slots;
+  if (typeof savedCounts === "object" && savedCounts !== null && !Array.isArray(savedCounts)) {
+    for (const [rawSlug, value] of Object.entries(savedCounts)) {
+      const slug = slugify(rawSlug);
+      const count = typeof value === "number" ? value : Number(value);
+      if (slug && Number.isFinite(count) && count >= 0) {
+        counts[slug] = Math.floor(count);
+      }
+    }
+  }
+
+  if (Object.keys(counts).length) return counts;
+
+  const legacySlots = data.ranuras_mejora;
+  if (Array.isArray(legacySlots)) {
+    for (const value of legacySlots) {
+      if (typeof value !== "string") continue;
+      const slug = slugify(value);
+      if (slug) counts[slug] = (counts[slug] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
 
 export const LIST_LIMITS: Record<
   "escaramuza" | "batalla",

@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { FallbackIcon } from "@/components/fallback-icon";
 import {
   CARD_TYPE_LABELS,
   CARD_TYPES,
@@ -10,8 +11,12 @@ import {
   type CardType,
   type Army,
   type ListContent,
+  getUpgradeSlotCounts,
   slugify,
+  UNIT_CATEGORIES,
+  UPGRADE_CATEGORIES,
 } from "@/lib/game-data";
+import { getCardsPermissionHint } from "@/lib/supabase";
 
 type Props = { supabase: SupabaseClient };
 const bucketName = "imagenes-cartas";
@@ -65,6 +70,239 @@ function IconPreview({ src, alt, color }: { src?: string | null; alt: string; co
     >
       {src ? <Image src={src} alt={alt} width={40} height={40} unoptimized className="h-full w-full object-contain p-1" /> : <span aria-hidden>✦</span>}
     </span>
+  );
+}
+
+function findUpgradeCategory(value: string) {
+  const slug = slugify(value);
+  return UPGRADE_CATEGORIES.find((category) => category.slug === value || category.slug === slug);
+}
+
+function UpgradeTypeDropdown({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchId = useId();
+  const menuId = useId();
+  const knownCategory = value ? findUpgradeCategory(value) : undefined;
+  const currentLabel = knownCategory?.label ?? value;
+  const currentIconSlug = knownCategory?.slug ?? slugify(value);
+  const unknownValue = Boolean(value && !knownCategory);
+  const filteredCategories = UPGRADE_CATEGORIES.filter(({ slug, label }) =>
+    `${slug} ${label}`.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (event.target instanceof Node && !dropdownRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  function choose(valueToSave: string) {
+    onChange(valueToSave);
+    setOpen(false);
+    setQuery("");
+    triggerRef.current?.focus();
+  }
+
+  return (
+    <div ref={dropdownRef} className="relative mt-2">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => {
+          setOpen((currentlyOpen) => !currentlyOpen);
+          setQuery("");
+        }}
+        className="flex w-full items-center gap-3 border border-[#a58b55]/40 bg-[#11110f] px-4 py-2 text-left text-[#eee6d5] outline-none focus:border-[#d5b875]"
+      >
+        {value ? <FallbackIcon src={currentIconSlug ? `/iconos/mejoras/${currentIconSlug}.png` : undefined} fallback={currentLabel.slice(0, 1)} className="h-10 w-10" /> : <span className="h-10 w-10 shrink-0 rounded-full border border-[#a58b55]/30 bg-[#1a1915]" />}
+        <span className="min-w-0 flex-1 truncate">{currentLabel || "Selecciona un tipo de mejora"}</span>
+        <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && <div id={menuId} className="absolute left-0 right-0 z-40 mt-1 max-h-80 overflow-auto border border-[#a58b55]/50 bg-[#11110f] p-2 shadow-xl">
+        <label htmlFor={searchId} className="sr-only">Buscar tipo de mejora</label>
+        <input id={searchId} type="search" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar mejora..." className="mb-2 w-full border border-[#a58b55]/35 bg-[#1a1915] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
+        <ul aria-label="Tipos de mejora">
+        <li>
+          <button type="button" aria-pressed={!value} onClick={() => choose("")} className="w-full px-3 py-3 text-left text-sm text-[#aaa18e] hover:bg-[#29261f]">Selecciona un tipo de mejora</button>
+        </li>
+        {unknownValue && (!query || currentLabel.toLowerCase().includes(query.trim().toLowerCase())) && <li>
+          <button type="button" aria-pressed onClick={() => choose(value)} className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm text-[#e2c47e] hover:bg-[#29261f]">
+            <FallbackIcon src={currentIconSlug ? `/iconos/mejoras/${currentIconSlug}.png` : undefined} fallback={currentLabel.slice(0, 1)} className="h-9 w-9" />
+            <span className="truncate">{currentLabel}</span>
+          </button>
+        </li>}
+        {filteredCategories.map(({ slug, label }) => <li key={slug}>
+          <button type="button" aria-pressed={knownCategory?.slug === slug} onClick={() => choose(slug)} className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm text-[#c8bea9] hover:bg-[#29261f]">
+            <FallbackIcon src={`/iconos/mejoras/${slug}.png`} fallback={label.slice(0, 1)} className="h-9 w-9" />
+            <span>{label}</span>
+          </button>
+        </li>)}
+        {!filteredCategories.length && !(unknownValue && (!query || currentLabel.toLowerCase().includes(query.trim().toLowerCase()))) && <li className="px-3 py-2 text-sm text-[#817967]">No se encontraron categorías.</li>}
+        </ul>
+      </div>}
+    </div>
+  );
+}
+
+type CardPickerProps = {
+  label: string;
+  value: string;
+  cards: Card[];
+  onChange: (value: string) => void;
+  placeholder: string;
+};
+
+function SearchableCardDropdown({ label, value, cards, onChange, placeholder }: CardPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const selectedCard = cards.find((card) => card.id === value);
+  const unknownValue = Boolean(value && !selectedCard);
+  const filteredCards = cards.filter((card) =>
+    `${card.nombre} ${CARD_TYPE_LABELS[card.tipo_carta]}`.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (event.target instanceof Node && !dropdownRef.current?.contains(event.target)) setOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    searchRef.current?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  function choose(cardId: string) {
+    onChange(cardId);
+    setOpen(false);
+    setQuery("");
+    triggerRef.current?.focus();
+  }
+
+  return (
+    <div ref={dropdownRef} className="relative text-sm text-[#c8bea9]">
+      <span>{label}</span>
+      <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex w-full items-center gap-3 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
+        {value ? <FallbackIcon src={selectedCard?.imagen_url ?? undefined} fallback={(selectedCard?.nombre ?? "…").slice(0, 1)} className="h-9 w-9" /> : <span className="h-9 w-9 shrink-0 rounded-full border border-[#a58b55]/30 bg-[#1a1915]" />}
+        <span className="min-w-0 flex-1 truncate">{selectedCard?.nombre ?? (unknownValue ? `Referencia no encontrada: ${value}` : placeholder)}</span>
+        <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && <div id={id} className="absolute left-0 right-0 z-40 mt-1 max-h-80 overflow-auto border border-[#a58b55]/50 bg-[#11110f] p-2 shadow-xl">
+        <label htmlFor={`${id}-search`} className="sr-only">Buscar {label.toLowerCase()}</label>
+        <input ref={searchRef} id={`${id}-search`} type="search" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Buscar ${label.toLowerCase()}...`} className="mb-2 w-full border border-[#a58b55]/35 bg-[#1a1915] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
+        <ul>
+          <li><button type="button" onClick={() => choose("")} className="w-full px-3 py-2 text-left text-[#aaa18e] hover:bg-[#29261f]">{placeholder}</button></li>
+          {unknownValue && <li><button type="button" onClick={() => choose(value)} className="w-full px-3 py-2 text-left text-amber-200 hover:bg-[#29261f]">Mantener referencia no encontrada</button></li>}
+          {filteredCards.map((card) => <li key={card.id}><button type="button" aria-pressed={card.id === value} onClick={() => choose(card.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#29261f]">
+            <FallbackIcon src={card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
+            <span className="min-w-0 flex-1 truncate">{card.nombre}</span>
+            <span className="text-xs text-[#817967]">{CARD_TYPE_LABELS[card.tipo_carta]}</span>
+          </button></li>)}
+          {!filteredCards.length && !unknownValue && <li className="px-3 py-2 text-[#817967]">No se encontraron cartas.</li>}
+        </ul>
+      </div>}
+    </div>
+  );
+}
+
+function SearchableCardMultiSelect({ cards, selectedIds, onChange }: { cards: Card[]; selectedIds: string[]; onChange: (values: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const selectedCards = selectedIds.map((cardId) => cards.find((card) => card.id === cardId)).filter((card): card is Card => Boolean(card));
+  const missingIds = selectedIds.filter((cardId) => !cards.some((card) => card.id === cardId));
+  const filteredCards = cards.filter((card) => card.nombre.toLowerCase().includes(query.trim().toLowerCase()));
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (event.target instanceof Node && !dropdownRef.current?.contains(event.target)) setOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    searchRef.current?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  function toggle(cardId: string) {
+    onChange(selectedIds.includes(cardId) ? selectedIds.filter((selectedId) => selectedId !== cardId) : [...selectedIds, cardId]);
+  }
+
+  return (
+    <div ref={dropdownRef} className="relative text-sm text-[#c8bea9]">
+      <span>Mejoras concretas permitidas</span>
+      <p className="mt-1 text-xs text-[#817967]">Sin selección se permiten todas las mejoras compatibles con las ranuras.</p>
+      <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex min-h-12 w-full items-center gap-2 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
+        <span className="flex items-center -space-x-2">
+          {selectedCards.slice(0, 3).map((card) => <FallbackIcon key={card.id} src={card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-8 w-8" />)}
+          {missingIds.length > 0 && <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#1a1915] text-xs">?</span>}
+        </span>
+        <span className="min-w-0 flex-1 truncate">{selectedIds.length ? `${selectedIds.length} carta(s) seleccionada(s)` : "Todas las compatibles"}</span>
+        <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && <div id={id} className="absolute left-0 right-0 z-40 mt-1 max-h-80 overflow-auto border border-[#a58b55]/50 bg-[#11110f] p-2 shadow-xl">
+        <label htmlFor={`${id}-search`} className="sr-only">Buscar mejoras permitidas</label>
+        <input ref={searchRef} id={`${id}-search`} type="search" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar mejoras..." className="mb-2 w-full border border-[#a58b55]/35 bg-[#1a1915] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
+        {selectedIds.length > 0 && <button type="button" onClick={() => onChange([])} className="mb-2 px-3 py-1 text-xs text-[#d5b875] hover:bg-[#29261f]">Quitar selección (permitir todas las compatibles)</button>}
+        <ul>
+          {filteredCards.map((card) => {
+            const selected = selectedIds.includes(card.id);
+            return <li key={card.id}><button type="button" aria-pressed={selected} onClick={() => toggle(card.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#29261f]">
+              <FallbackIcon src={card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
+              <span className="min-w-0 flex-1 truncate">{card.nombre}</span>
+              <span aria-hidden className={`flex h-5 w-5 items-center justify-center border ${selected ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/40"}`}>{selected ? "✓" : ""}</span>
+            </button></li>;
+          })}
+          {!filteredCards.length && <li className="px-3 py-2 text-[#817967]">No se encontraron mejoras.</li>}
+        </ul>
+        {missingIds.length > 0 && <p className="mt-2 px-3 text-xs text-amber-200">{missingIds.length} referencia(s) seleccionada(s) ya no están disponibles; se conservarán en el JSONB.</p>}
+      </div>}
+    </div>
   );
 }
 
@@ -238,7 +476,6 @@ const cardDataFields: Record<CardType, DataField[]> = {
     { key: "defensa", label: "Defensa", kind: "text" },
     { key: "incrementos_ataque", label: "Incrementos de ataque", kind: "text" },
     { key: "incrementos_defensa", label: "Incrementos de defensa", kind: "text" },
-    { key: "ranuras_mejora", label: "Ranuras de mejora (una por línea)", kind: "list" },
     { key: "armas", label: "Armas (JSON)", kind: "json" },
     { key: "peana_base", label: "Peana base", kind: "text" },
     { key: "peanas_opcionales", label: "Peanas opcionales (una por línea)", kind: "list", optional: true },
@@ -269,10 +506,21 @@ const cardDataFields: Record<CardType, DataField[]> = {
 };
 
 function emptyCardData(type: CardType) {
-  return Object.fromEntries(cardDataFields[type].filter((field) => !field.optional).map((field) => [
+  const data: Record<string, unknown> = Object.fromEntries(cardDataFields[type].filter((field) => !field.optional).map((field) => [
     field.key,
     field.kind === "boolean" ? false : field.kind === "list" ? [] : field.kind === "json" ? [] : field.kind === "number" ? 0 : field.options?.[0] ?? "",
   ]));
+  if (type === "unidad") {
+    data.mejoras_slots = Object.fromEntries(UPGRADE_CATEGORIES.map(({ slug }) => [slug, 0]));
+    data.depende_de = "";
+    data.imposible_si = "";
+    data.es_aliado = false;
+    data.es_contrapartida = false;
+    data.tiene_defecto = false;
+    data.es_comandante_campo = false;
+    data.mejoras_permitidas = [];
+  }
+  return data;
 }
 
 function dataText(field: DataField, value: unknown) {
@@ -323,7 +571,7 @@ export function CardsTab({ supabase }: Props) {
         supabase.from("cartas").select("id,nombre,es_unica,tipo_carta,faccion,puntos,imagen_url,reglas_texto,datos").order("nombre"),
         supabase.from("facciones").select("id,nombre,slug,bando,icono_url,color_hex,descripcion,aliados").order("nombre"),
       ]);
-      if (cardResult.error) setError(`No se pudieron cargar las cartas: ${cardResult.error.message}`);
+      if (cardResult.error) setError(`No se pudieron cargar las cartas: ${getCardsPermissionHint(cardResult.error) ?? cardResult.error.message}`);
       else {
         setCards((cardResult.data ?? []) as Card[]);
         setCardsLoaded(true);
@@ -341,8 +589,16 @@ export function CardsTab({ supabase }: Props) {
 
   const edit = useCallback((card: Card) => {
     const type = CARD_TYPES.includes(card.tipo_carta) ? card.tipo_carta : "unidad";
+    const datos = { ...emptyCardData(type), ...card.datos };
+    if (type === "unidad") {
+      const savedSlots = getUpgradeSlotCounts(card.datos);
+      if (Object.keys(savedSlots).length) datos.mejoras_slots = { ...getUpgradeSlotCounts(datos), ...savedSlots };
+    }
+    if (type === "mejora" && typeof datos.tipo_mejora === "string") {
+      datos.tipo_mejora = findUpgradeCategory(datos.tipo_mejora)?.slug ?? datos.tipo_mejora;
+    }
     setEditingId(card.id);
-    setForm({ nombre: card.nombre, es_unica: card.es_unica, tipo_carta: type, faccion: card.faccion ?? "", puntos: card.puntos, imagen_url: card.imagen_url ?? "", reglas_texto: card.reglas_texto ?? "", datos: { ...emptyCardData(type), ...card.datos } });
+    setForm({ nombre: card.nombre, es_unica: card.es_unica, tipo_carta: type, faccion: card.faccion ?? "", puntos: card.puntos, imagen_url: card.imagen_url ?? "", reglas_texto: card.reglas_texto ?? "", datos });
     setDrafts(Object.fromEntries(cardDataFields[type].map((field) => [field.key, dataText(field, card.datos?.[field.key])])));
     setImageFile(null);
     chooseImagePreview(null);
@@ -366,6 +622,12 @@ export function CardsTab({ supabase }: Props) {
   const visibleCards = useMemo(() => cards.filter((card) =>
     `${card.nombre} ${card.tipo_carta} ${card.faccion ?? ""}`.toLowerCase().includes(query.toLowerCase()),
   ), [cards, query]);
+  const unitCards = useMemo(() => cards.filter((card) => card.tipo_carta === "unidad" && card.id !== editingId), [cards, editingId]);
+  const conflictCards = useMemo(() => cards.filter((card) => card.id !== editingId), [cards, editingId]);
+  const upgradeCards = useMemo(() => cards.filter((card) => card.tipo_carta === "mejora"), [cards]);
+  const permittedUpgradeIds = Array.isArray(form.datos.mejoras_permitidas)
+    ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
+    : [];
 
   function reset() {
     setEditingId(null);
@@ -384,8 +646,32 @@ export function CardsTab({ supabase }: Props) {
     setForm({ ...form, datos: { ...form.datos, [field.key]: value } });
   }
 
+  function updateDataValue(key: string, value: unknown) {
+    setForm((current) => ({ ...current, datos: { ...current.datos, [key]: value } }));
+  }
+
+  function updateUpgradeSlots(slug: string, value: number) {
+    const counts = { ...getUpgradeSlotCounts(form.datos), [slug]: Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0 };
+    const legacySlots = Object.entries(counts).flatMap(([slotSlug, count]) => Array.from({ length: count }, () => slotSlug));
+    setForm({ ...form, datos: { ...form.datos, mejoras_slots: counts, ranuras_mejora: legacySlots } });
+  }
+
   function parseData() {
     const parsed: Record<string, unknown> = { ...form.datos };
+    if (form.tipo_carta === "unidad") {
+      const slotCounts = getUpgradeSlotCounts(form.datos);
+      parsed.mejoras_slots = slotCounts;
+      parsed.ranuras_mejora = Object.entries(slotCounts).flatMap(([slug, count]) => Array.from({ length: count }, () => slug));
+      parsed.depende_de = typeof form.datos.depende_de === "string" && form.datos.depende_de ? form.datos.depende_de : null;
+      parsed.imposible_si = typeof form.datos.imposible_si === "string" && form.datos.imposible_si ? form.datos.imposible_si : null;
+      parsed.es_aliado = Boolean(form.datos.es_aliado);
+      parsed.es_contrapartida = Boolean(form.datos.es_contrapartida);
+      parsed.tiene_defecto = Boolean(form.datos.tiene_defecto);
+      parsed.es_comandante_campo = Boolean(form.datos.es_comandante_campo);
+      parsed.mejoras_permitidas = Array.isArray(form.datos.mejoras_permitidas)
+        ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
+        : [];
+    }
     for (const field of cardDataFields[form.tipo_carta]) {
       const draft = drafts[field.key];
       if (field.kind === "list") {
@@ -423,6 +709,9 @@ export function CardsTab({ supabase }: Props) {
     let uploadedPath: string | null = null;
     try {
       const datos = parseData();
+      if (form.tipo_carta === "mejora" && (typeof datos.tipo_mejora !== "string" || !datos.tipo_mejora.trim())) {
+        throw new Error("Selecciona un tipo de mejora.");
+      }
       let imagen_url = form.imagen_url || null;
       if (imageFile) {
         imagen_url = await uploadImage(supabase, imageFile, "cartas");
@@ -437,7 +726,7 @@ export function CardsTab({ supabase }: Props) {
           const { error: cleanupError } = await supabase.storage.from(bucketName).remove([decodeURIComponent(uploadedPath)]);
           if (cleanupError) throw new Error(`${result.error.message}. Tampoco se pudo limpiar la imagen: ${cleanupError.message}`);
         }
-        throw new Error(result.error.message);
+        throw new Error(getCardsPermissionHint(result.error) ?? result.error.message);
       }
       const wasEditing = Boolean(editingId);
       reset();
@@ -454,7 +743,7 @@ export function CardsTab({ supabase }: Props) {
     if (!window.confirm(`¿Borrar la carta ${card.nombre}?`)) return;
     try {
       const { error: deleteError } = await supabase.from("cartas").delete().eq("id", card.id);
-      if (deleteError) setError(`No se pudo borrar: ${deleteError.message}`);
+      if (deleteError) setError(`No se pudo borrar: ${getCardsPermissionHint(deleteError) ?? deleteError.message}`);
       else {
         if (editingId === card.id) reset();
         setSuccess("Carta borrada.");
@@ -476,12 +765,50 @@ export function CardsTab({ supabase }: Props) {
           <label className="block text-sm text-[#c8bea9]">Ejército<select value={form.faccion} onChange={(e) => setForm({ ...form, faccion: e.target.value })} className={fieldClass}><option value="">Común / Sin ejército</option>{factions.map((faction) => <option key={faction.id} value={faction.slug}>{faction.nombre}</option>)}</select></label>
           {form.faccion && factions.find((f) => f.slug === form.faccion) && <div className="flex items-center gap-2 text-sm text-[#aaa18e]"><IconPreview src={factions.find((f) => f.slug === form.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === form.faccion)?.color_hex} />{factions.find((f) => f.slug === form.faccion)?.nombre}</div>}
           <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>
-          <label className="block text-sm text-[#c8bea9]">Imagen URL<input value={form.imagen_url} onChange={(e) => setForm({ ...form, imagen_url: e.target.value })} className={fieldClass} /></label>
-          <label className="block text-sm text-[#c8bea9]">Subir imagen<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
-          {(imagePreviewUrl || form.imagen_url) && <Image src={imagePreviewUrl ?? form.imagen_url} alt="Previsualización de la carta" width={240} height={160} unoptimized className="max-h-40 w-full object-contain bg-[#11110f]" />}
+          <label className="block text-sm text-[#c8bea9]">{form.tipo_carta === "unidad" ? "Icono de unidad · URL" : "Imagen URL"}<input value={form.imagen_url} onChange={(e) => setForm({ ...form, imagen_url: e.target.value })} className={fieldClass} /></label>
+          <label className="block text-sm text-[#c8bea9]">{form.tipo_carta === "unidad" ? "Icono de unidad · subir archivo" : "Subir imagen"}<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
+          {(imagePreviewUrl || form.imagen_url) && <Image src={imagePreviewUrl ?? form.imagen_url} alt={form.tipo_carta === "unidad" ? "Previsualización del icono de unidad" : "Previsualización de la carta"} width={240} height={160} unoptimized className="max-h-40 w-full object-contain bg-[#11110f]" />}
           <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>
           <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
-            {cardDataFields[form.tipo_carta].map((field) => <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{field.options?.map((option) => <option key={option} value={option}>{option}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
+            {cardDataFields[form.tipo_carta].map((field) => field.key === "categoria" ? (
+              <div key={field.key} className="text-sm text-[#c8bea9]">
+                <p>{field.label}</p>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {UNIT_CATEGORIES.map((category) => <button key={category.id} type="button" aria-pressed={form.datos.categoria === category.id} onClick={() => updateField(field, category.id)} className={`flex items-center gap-3 border p-3 text-left transition ${form.datos.categoria === category.id ? "border-[#d5b875] bg-[#29261f] text-[#e2c47e]" : "border-[#a58b55]/30 text-[#c8bea9] hover:border-[#a58b55]"}`}><FallbackIcon src={`/iconos/categorias/${category.id}.png`} fallback={category.label.slice(0, 1)} className="h-11 w-11" /><span>{category.label}</span></button>)}
+                </div>
+              </div>
+            ) : field.key === "tipo_mejora" ? (
+              <div key={field.key} className="text-sm text-[#c8bea9]"><span>{field.label}</span><UpgradeTypeDropdown value={String(form.datos.tipo_mejora ?? "")} onChange={(value) => updateField(field, value)} /></div>
+            ) : <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{field.options?.map((option) => <option key={option} value={option}>{option}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
+            {form.tipo_carta === "unidad" && <>
+              <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
+                <h3 className="font-serif text-lg text-[#d5b875]">Reglas de inclusión</h3>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <SearchableCardDropdown label="Depende de" value={String(form.datos.depende_de ?? "")} cards={unitCards} placeholder="No depende de otra unidad" onChange={(value) => updateDataValue("depende_de", value)} />
+                  <SearchableCardDropdown label="Imposible si" value={String(form.datos.imposible_si ?? "")} cards={conflictCards} placeholder="Sin incompatibilidad" onChange={(value) => updateDataValue("imposible_si", value)} />
+                </div>
+                <p className="text-xs text-[#817967]">La dependencia requiere que la unidad elegida ya esté en la lista. La incompatibilidad también comprueba mejoras y cartas del mazo de mando.</p>
+              </section>
+              <section className="border-t border-[#a58b55]/20 pt-4">
+                <h3 className="font-serif text-lg text-[#d5b875]">Reglas de unidad</h3>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {[
+                    ["es_aliado", "Aliados"],
+                    ["es_contrapartida", "¿Es contrapartida?"],
+                    ["tiene_defecto", "¿Tiene defecto?"],
+                    ["es_comandante_campo", "¿Comandante de campo?"],
+                  ].map(([key, label]) => <label key={key} className="flex items-center justify-between gap-3 border border-[#a58b55]/20 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
+                    <span>{label}</span>
+                    <span className="flex items-center gap-2"><span className="text-xs text-[#a58b55]">{form.datos[key] ? "Sí" : "No"}</span><input type="checkbox" checked={Boolean(form.datos[key])} onChange={(event) => updateDataValue(key, event.target.checked)} /></span>
+                  </label>)}
+                </div>
+              </section>
+              <SearchableCardMultiSelect cards={upgradeCards} selectedIds={permittedUpgradeIds} onChange={(values) => updateDataValue("mejoras_permitidas", values)} />
+              <section className="border-t border-[#a58b55]/20 pt-4"><h3 className="font-serif text-lg text-[#d5b875]">Categorías de Mejora</h3><div className="mt-3 grid gap-3 sm:grid-cols-2">{UPGRADE_CATEGORIES.map(({ slug, label }) => {
+              const count = getUpgradeSlotCounts(form.datos)[slug] ?? 0;
+              return <label key={slug} className="flex items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3 text-sm text-[#c8bea9]"><FallbackIcon src={`/iconos/mejoras/${slug}.png`} fallback={label.slice(0, 1)} className="h-10 w-10" /><span className="min-w-0 flex-1">{label}</span><input type="number" min="0" step="1" value={count} aria-label={`Huecos de mejora: ${label}`} onChange={(e) => updateUpgradeSlots(slug, Number(e.target.value) || 0)} className="w-16 border border-[#a58b55]/40 bg-[#1a1915] px-2 py-2 text-center" /></label>;
+              })}</div></section>
+            </>}
           </fieldset>
           <div className="flex gap-3"><button disabled={busy} className={buttonClass}>{busy ? "Guardando..." : editingId ? "Guardar cambios" : "Crear carta"}</button>{editingId && <button type="button" onClick={reset} className="border border-[#a58b55]/50 px-4">Cancelar</button>}</div>
         </form>

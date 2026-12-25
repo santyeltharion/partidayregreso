@@ -2,17 +2,22 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FallbackIcon } from "@/components/fallback-icon";
 import { SiteShell } from "@/components/site-shell";
 import {
   CATEGORY_LABELS,
   LIST_LIMITS,
+  getUpgradeSlotCounts,
   type ArmyEntry,
   type Card,
   type Category,
   type Army,
   type ListContent,
+  slugify,
+  UNIT_CATEGORIES,
+  UPGRADE_CATEGORIES,
 } from "@/lib/game-data";
-import { getSupabaseClient } from "@/lib/supabase";
+import { getCardsPermissionHint, getSupabaseClient } from "@/lib/supabase";
 
 type Mode = "escaramuza" | "batalla";
 type ArmyRow = { id: string; nombre: string; modo: string; faccion: string; limite_puntos: number; contenido: ListContent; created_at: string };
@@ -41,6 +46,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function armyIcon(army: Army | undefined) {
   if (!army) return null;
   return <Image src={army.icono_url || "/logo-partida-regreso.webp.png"} alt="" width={28} height={28} unoptimized className="h-7 w-7 rounded-full object-contain" />;
+}
+
+function getUnitRuleMessages(card: Card, units: ArmyEntry[], deck: CommandSlot[], cards: Card[]) {
+  const messages: string[] = [];
+  const dependencyId = typeof card.datos.depende_de === "string" ? card.datos.depende_de : "";
+  if (dependencyId && !units.some((unit) => unit.carta_id === dependencyId)) {
+    const dependency = cards.find((item) => item.id === dependencyId);
+    messages.push(`Debe incluir «${dependency?.nombre ?? "la unidad requerida"}» antes de añadir esta unidad.`);
+  }
+
+  const forbiddenId = typeof card.datos.imposible_si === "string" ? card.datos.imposible_si : "";
+  const forbiddenIsPresent = forbiddenId && (
+    units.some((unit) => unit.carta_id === forbiddenId || unit.mejoras.some((upgrade) => upgrade.carta_id === forbiddenId)) ||
+    deck.some((slot) => slot.carta_id === forbiddenId)
+  );
+  if (forbiddenIsPresent) {
+    const forbiddenCard = cards.find((item) => item.id === forbiddenId);
+    messages.push(`No puede estar en la lista junto con «${forbiddenCard?.nombre ?? "la carta incompatible"}».`);
+  }
+  return messages;
+}
+
+function getPermittedUpgradeIds(card: Card) {
+  return Array.isArray(card.datos.mejoras_permitidas)
+    ? card.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
+    : [];
 }
 
 export default function ListsPage() {
@@ -78,6 +109,9 @@ export default function ListsPage() {
         supabase.from("cartas").select("id,nombre,es_unica,tipo_carta,faccion,puntos,imagen_url,reglas_texto,datos").order("nombre"),
         supabase.from("ejercitos").select("id,nombre,modo,faccion,limite_puntos,contenido,created_at").order("created_at", { ascending: false }),
       ]);
+      if (cardResult.error) {
+        throw new Error(getCardsPermissionHint(cardResult.error) ?? `No se pudieron cargar las cartas: ${cardResult.error.message}`);
+      }
       if (armyResult.error) {
         const armyError = armyResult.error;
         const denied = armyError.code === "42501" ||
@@ -89,7 +123,6 @@ export default function ListsPage() {
         }
         throw new Error(`No se pudieron cargar los ejércitos: ${armyError.message}`);
       }
-      if (cardResult.error) throw new Error(`Cartas: ${cardResult.error.message}`);
       if (listResult.error) throw new Error(`Listas guardadas: ${listResult.error.message}`);
       setArmies((armyResult.data ?? []) as Army[]);
       setCards((cardResult.data ?? []) as Card[]);
@@ -176,10 +209,16 @@ export default function ListsPage() {
   const commandChoices = cards.filter((card) => card.tipo_carta === "mando" && (!card.faccion || allowedFactionSlugs.includes(card.faccion)));
   const selectedCard = cards.find((card) => card.id === selectedCardId);
   const selectedCardFaction = armies.find((army) => army.slug === selectedCard?.faccion);
+  const selectedCardRuleMessages = selectedCard ? getUnitRuleMessages(selectedCard, units, deck, cards) : [];
 
   function addUnit() {
     const card = cards.find((item) => item.id === selectedCardId);
     if (!card || card.tipo_carta !== "unidad") return;
+    const ruleMessages = getUnitRuleMessages(card, units, deck, cards);
+    if (ruleMessages.length) {
+      setNotice(ruleMessages.join(" "));
+      return;
+    }
     if ((card.es_unica || card.nombre.includes("*")) && units.some((unit) => unit.carta_id === card.id)) {
       setNotice("Las cartas únicas (*) solo pueden incluirse una vez.");
       return;
@@ -195,17 +234,39 @@ export default function ListsPage() {
 
   function addUpgrade(unitIndex: number) {
     const unit = units[unitIndex];
+    if (!unit) return;
     const unitCard = cards.find((card) => card.id === unit.carta_id);
     const upgrade = cards.find((card) => card.id === selectedUpgradeIds[unit.carta_id] && card.tipo_carta === "mejora");
-    if (!unit || !unitCard || !upgrade) return;
-    const slots = Array.isArray(unitCard.datos.ranuras_mejora) ? unitCard.datos.ranuras_mejora : [];
+    if (!unitCard || !upgrade) return;
     const upgradeType = upgrade.datos.tipo_mejora;
-    if (typeof upgradeType !== "string" || !slots.includes(upgradeType)) {
+    if (typeof upgradeType !== "string") {
+      setNotice("La mejora no tiene una categoría válida.");
+      return;
+    }
+    const permittedUpgradeIds = getPermittedUpgradeIds(unitCard);
+    if (permittedUpgradeIds.length && !permittedUpgradeIds.includes(upgrade.id)) {
+      setNotice(`«${upgrade.nombre}» no está permitida para «${unit.nombre}».`);
+      return;
+    }
+    const conflictingUnit = units.find((entry) => {
+      const entryCard = cards.find((item) => item.id === entry.carta_id);
+      return entryCard?.datos.imposible_si === upgrade.id;
+    });
+    if (conflictingUnit) {
+      setNotice(`«${upgrade.nombre}» es incompatible con «${conflictingUnit.nombre}».`);
+      return;
+    }
+    const upgradeSlug = slugify(upgradeType);
+    const slots = getUpgradeSlotCounts(unitCard.datos);
+    const slotsForType = slots[upgradeSlug] ?? 0;
+    const usedSlotsForType = unit.mejoras.filter((item) => slugify(item.tipo_mejora) === upgradeSlug).length;
+    if (!upgradeSlug || slotsForType === 0 || usedSlotsForType >= slotsForType) {
       setNotice("La mejora no coincide con ninguna ranura compatible.");
       return;
     }
-    if (unit.mejoras.length >= slots.length) {
-      setNotice(`Esta unidad solo tiene ${slots.length} ranuras de mejora.`);
+    const totalSlots = Object.values(slots).reduce((sum, count) => sum + count, 0);
+    if (unit.mejoras.length >= totalSlots) {
+      setNotice(`Esta unidad solo tiene ${totalSlots} ranuras de mejora.`);
       return;
     }
     if (unit.mejoras.some((item) => item.carta_id === upgrade.id)) {
@@ -258,6 +319,10 @@ export default function ListsPage() {
   }
 
   const visibleAllianceWarnings = allianceWarnings();
+  const unitRuleWarnings = units.flatMap((unit) => {
+    const card = cards.find((item) => item.id === unit.carta_id);
+    return card ? getUnitRuleMessages(card, units, deck, cards).map((message) => `${unit.nombre}: ${message}`) : [];
+  });
   const totalDeckCards = deck.filter((slot) => slot.carta_id).length;
 
   function listText() {
@@ -297,6 +362,7 @@ export default function ListsPage() {
     if (!name.trim()) return "Escribe un nombre para la lista.";
     if (!factionSlug) return "Selecciona un ejército principal.";
     if (duplicateUnique) return "La lista repite una carta única (*).";
+    if (unitRuleWarnings.length) return "Corrige las dependencias e incompatibilidades de las unidades antes de guardar.";
     if (totalDeckCards !== 7 || [1, 2, 3, 4].some((priority) => priorityCounts[priority] !== (priority === 4 ? 1 : 2))) return "Completa el mazo con 2 cartas de prioridad 1, 2 de prioridad 2, 2 de prioridad 3 y 1 de prioridad 4.";
     return "";
   }
@@ -404,6 +470,10 @@ export default function ListsPage() {
         <h1 className="mt-3 font-serif text-4xl text-[#f0dfb8]">Creador de listas</h1>
         <p className="mt-3 text-[#aaa18e]">Construye una fuerza, valida sus límites y guárdala para continuar más tarde.</p>
 
+        <section aria-label="Unidades por categoría" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {UNIT_CATEGORIES.map((category) => <div key={category.id} className="flex items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-3"><FallbackIcon src={`/iconos/categorias/${category.id}.png`} fallback={category.label.slice(0, 1)} className="h-11 w-11" /><span className="min-w-0 flex-1 text-sm text-[#c8bea9]">{category.label}</span><span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#c5a96b] bg-[#11110f] text-sm font-semibold text-[#e2c47e]" aria-label={`${category.label}: ${categoryCounts[category.id]}`}>{categoryCounts[category.id]}</span></div>)}
+        </section>
+
         {error && <p role="alert" className="mt-6 border border-red-400/40 bg-red-950/30 px-4 py-3 text-red-200">{error}</p>}
         {notice && <p role="status" className="mt-6 border border-[#a58b55]/35 bg-[#1a1915] px-4 py-3 text-[#e2c47e]">{notice}</p>}
 
@@ -429,20 +499,40 @@ export default function ListsPage() {
               <h2 className="font-serif text-2xl text-[#e5d4ad]">Unidades</h2>
               <div className="mt-4 flex flex-wrap items-end gap-3">
                 <label className="min-w-[220px] flex-1 text-sm text-[#c8bea9]">Añadir unidad<select value={selectedCardId} onChange={(e) => setSelectedCardId(e.target.value)} className={inputClass}><option value="">Selecciona una carta de unidad</option>{unitChoices.map((card) => <option key={card.id} value={card.id}>{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""} · {CATEGORY_LABELS[card.datos.categoria as Category]} · {card.puntos} pt{card.faccion ? ` · ${armies.find((army) => army.slug === card.faccion)?.nombre ?? card.faccion}` : " · Común"}</option>)}</select></label>
-                <button type="button" onClick={addUnit} disabled={!selectedCard} className="bg-[#c5a96b] px-5 py-3 text-sm font-semibold uppercase tracking-widest text-[#11110f] disabled:opacity-50">Añadir</button>
+                <button type="button" onClick={addUnit} disabled={!selectedCard || selectedCardRuleMessages.length > 0} className="bg-[#c5a96b] px-5 py-3 text-sm font-semibold uppercase tracking-widest text-[#11110f] disabled:opacity-50">Añadir</button>
                 {selectedCardFaction && <span className="flex items-center gap-2 text-sm text-[#aaa18e]">{armyIcon(selectedCardFaction)}{selectedCardFaction.nombre}</span>}
               </div>
+              {selectedCardRuleMessages.map((message, index) => <p key={index} className="mt-3 border border-amber-500/20 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">{message}</p>)}
               <label className="mt-4 flex items-center gap-2 text-xs text-[#aaa18e]"><input type="checkbox" checked={showAllFactions} onChange={(e) => setShowAllFactions(e.target.checked)} />Incluir cartas de ejércitos no aliados (se mostrarán avisos)</label>
               {units.length ? <ul className="mt-5 space-y-3">{units.map((unit, index) => {
                 const card = cards.find((item) => item.id === unit.carta_id);
-                const sourceFaction = armies.find((army) => army.slug === card?.faccion);
-                const slots = Array.isArray(card?.datos.ranuras_mejora) ? card.datos.ranuras_mejora : [];
-                const compatible = upgradeChoices.filter((upgrade) => typeof upgrade.datos.tipo_mejora === "string" && slots.includes(upgrade.datos.tipo_mejora) && !unit.mejoras.some((chosen) => chosen.carta_id === upgrade.id));
+                const slots = card ? getUpgradeSlotCounts(card.datos) : {};
+                const totalSlots = Object.values(slots).reduce((sum, count) => sum + count, 0);
+                const slotIcons = Object.entries(slots).flatMap(([slug, count]) => Array.from({ length: count }, () => slug));
+                const compatible = upgradeChoices.filter((upgrade) => {
+                  if (typeof upgrade.datos.tipo_mejora !== "string") return false;
+                  const permittedIds = card ? getPermittedUpgradeIds(card) : [];
+                  if (permittedIds.length && !permittedIds.includes(upgrade.id)) return false;
+                  const slug = slugify(upgrade.datos.tipo_mejora);
+                  const used = unit.mejoras.filter((chosen) => slugify(chosen.tipo_mejora) === slug).length;
+                  return (slots[slug] ?? 0) > used && !unit.mejoras.some((chosen) => chosen.carta_id === upgrade.id);
+                });
+                const permittedIds = card ? getPermittedUpgradeIds(card) : [];
+                const disallowedEquipped = permittedIds.length
+                  ? unit.mejoras.filter((upgrade) => !permittedIds.includes(upgrade.carta_id))
+                  : [];
                 const unitTotal = unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
                 return <li key={`${unit.carta_id}-${index}`} className="border border-[#a58b55]/20 bg-[#11110f] p-4">
-                  <div className="flex flex-wrap items-center gap-3">{armyIcon(sourceFaction)}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{slots.length} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
+                  <div className="flex flex-wrap items-center gap-3"><FallbackIcon src={card?.imagen_url || `/iconos/categorias/${unit.categoria}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" /><div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
+                  <div className="ml-15 mt-3 flex flex-wrap items-center gap-2" aria-label="Huecos de mejora disponibles">
+                    {slotIcons.length ? slotIcons.map((slug, slotIndex) => {
+                      const category = UPGRADE_CATEGORIES.find((item) => item.slug === slug);
+                      return <FallbackIcon key={`${slug}-${slotIndex}`} src={`/iconos/mejoras/${slug}.png`} fallback={(category?.label ?? slug).slice(0, 1)} className="h-8 w-8" />;
+                    }) : <span className="text-xs text-[#817967]">Sin huecos de mejora</span>}
+                  </div>
                   {unit.mejoras.map((upgrade) => <div key={upgrade.carta_id} className="ml-10 mt-2 flex items-center gap-3 text-sm text-[#c8bea9]"><span className="flex-1">↳ {upgrade.nombre} ({upgrade.tipo_mejora}, {upgrade.puntos} pt)</span><button type="button" onClick={() => removeUpgrade(index, upgrade.carta_id)} className="text-red-300">Quitar</button></div>)}
-                  {slots.length > unit.mejoras.length && <div className="ml-10 mt-3 flex flex-wrap gap-2"><select aria-label={`Mejora para ${unit.nombre}`} value={selectedUpgradeIds[unit.carta_id] ?? ""} onChange={(e) => setSelectedUpgradeIds({ ...selectedUpgradeIds, [unit.carta_id]: e.target.value })} className="min-w-[200px] flex-1 border border-[#a58b55]/30 bg-[#1a1915] px-3 py-2 text-sm"><option value="">Mejora compatible...</option>{compatible.map((upgrade) => <option key={upgrade.id} value={upgrade.id}>{upgrade.nombre} · {String(upgrade.datos.tipo_mejora)} · {upgrade.puntos} pt</option>)}</select><button type="button" onClick={() => addUpgrade(index)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Equipar</button></div>}
+                  {disallowedEquipped.map((upgrade) => <p key={`disallowed-${upgrade.carta_id}`} className="ml-10 mt-2 text-xs text-amber-200">Aviso: «{upgrade.nombre}» ya equipada no está en las mejoras permitidas actuales.</p>)}
+                  {totalSlots > unit.mejoras.length && <div className="ml-10 mt-3 flex flex-wrap gap-2"><select aria-label={`Mejora para ${unit.nombre}`} value={selectedUpgradeIds[unit.carta_id] ?? ""} onChange={(e) => setSelectedUpgradeIds({ ...selectedUpgradeIds, [unit.carta_id]: e.target.value })} className="min-w-[200px] flex-1 border border-[#a58b55]/30 bg-[#1a1915] px-3 py-2 text-sm"><option value="">Mejora compatible...</option>{compatible.map((upgrade) => <option key={upgrade.id} value={upgrade.id}>{upgrade.nombre} · {String(upgrade.datos.tipo_mejora)} · {upgrade.puntos} pt</option>)}</select><button type="button" onClick={() => addUpgrade(index)} disabled={!compatible.length} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875] disabled:opacity-50">Equipar</button></div>}
                 </li>;
               })}</ul> : <p className="mt-5 text-sm text-[#817967]">Añade unidades para ver sus categorías y mejoras.</p>}
             </section>
@@ -467,6 +557,7 @@ export default function ListsPage() {
               {totalPoints > basePoints && totalPoints <= allowedPoints && <p className="mt-2 text-sm text-[#e2c47e]">La lista supera el límite base, pero cabe dentro del margen configurable.</p>}
               {totalPoints > allowedPoints && <p className="mt-2 text-sm text-red-300">La lista supera el tope de puntos y el margen elegido.</p>}
               {duplicateUnique && <p className="mt-3 text-sm text-red-300">Hay una carta única repetida; elimina las copias extra.</p>}
+              {unitRuleWarnings.map((warning, index) => <p key={index} className="mt-3 border border-amber-500/20 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">Aviso: {warning}</p>)}
               <ul className="mt-5 space-y-2">{(Object.keys(CATEGORY_LABELS) as Category[]).map((category) => {
                 const limit = LIST_LIMITS[mode][category];
                 const count = categoryCounts[category];
