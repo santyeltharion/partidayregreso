@@ -78,6 +78,24 @@ export type Card = {
   datos: Record<string, unknown>;
 };
 
+const legacyBackTextKeys = ["reverso_texto", "texto_reverso", "reglas_reverso", "reverso_reglas"] as const;
+
+export function getLegacyCardBackText(data: Record<string, unknown>) {
+  for (const key of legacyBackTextKeys) {
+    const value = data[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return "";
+}
+
+export function hasCardBack(data: Record<string, unknown>) {
+  return data.tiene_reverso === true ||
+    (typeof data.reverso_url === "string" && Boolean(data.reverso_url.trim())) ||
+    (Array.isArray(data.armas_reverso) && data.armas_reverso.length > 0) ||
+    (Array.isArray(data.reglas_especiales_reverso) && data.reglas_especiales_reverso.length > 0) ||
+    Boolean(getLegacyCardBackText(data));
+}
+
 export const WEAPON_ATTACK_TYPES = [
   "Cuerpo a cuerpo",
   "Ataque a distancia",

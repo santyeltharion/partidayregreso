@@ -20,6 +20,7 @@ import {
   getUpgradeSlotCounts,
   getDefenseDieColor,
   getUnitPortraitUrl,
+  hasCardBack,
   parseUnitWeapons,
   slugify,
   UNIT_CATEGORIES,
@@ -89,6 +90,73 @@ function serializeUnitWeapons(value: unknown) {
         : weapon.dados_original,
       reglas: weapon.reglas.trim() || null,
     }));
+}
+
+function UnitWeaponsEditor({ title, value, onChange }: { title: string; value: unknown; onChange: (weapons: UnitWeapon[]) => void }) {
+  const weapons = parseUnitWeapons(value);
+
+  function updateWeapon(index: number, patch: Partial<UnitWeapon>) {
+    onChange(weapons.map((weapon, weaponIndex) => {
+      if (weaponIndex !== index) return weapon;
+      const typeChanged = patch.tipo_ataque !== undefined && patch.tipo_ataque !== weapon.tipo_ataque;
+      return {
+        ...weapon,
+        ...patch,
+        alcance_min: typeChanged ? 0 : patch.alcance_min ?? weapon.alcance_min,
+        alcance_max: typeChanged ? 0 : patch.alcance_max ?? weapon.alcance_max,
+        alcance_original: typeChanged ? undefined : weapon.alcance_original,
+        dados: patch.dados ? { ...weapon.dados, ...patch.dados } : weapon.dados,
+      };
+    }));
+  }
+
+  function updateWeaponDice(index: number, color: keyof UnitWeapon["dados"], count: number) {
+    onChange(weapons.map((weapon, weaponIndex) => weaponIndex === index
+      ? { ...weapon, dados: { ...weapon.dados, [color]: count } }
+      : weapon));
+  }
+
+  return (
+    <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-serif text-lg text-[#d5b875]">{title}</h3>
+        <button type="button" onClick={() => onChange([...weapons, emptyWeapon()])} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">+ Añadir arma</button>
+      </div>
+      {weapons.map((weapon, index) => <fieldset key={index} className="space-y-3 border border-[#a58b55]/25 bg-[#11110f] p-4">
+        <legend className="flex items-center gap-2 px-2 text-sm text-[#c8bea9]">Arma {index + 1}{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/35 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</legend>
+        <div className="flex items-end gap-3">
+          <label className="min-w-0 flex-1 text-sm text-[#c8bea9]">Nombre del arma<input value={weapon.nombre} onChange={(event) => updateWeapon(index, { nombre: event.target.value })} className={fieldClass} /></label>
+          <button type="button" onClick={() => onChange(weapons.filter((_, weaponIndex) => weaponIndex !== index))} aria-label={`Eliminar arma ${index + 1}`} className="mb-0.5 border border-red-400/40 px-3 py-3 text-sm text-red-300">Eliminar</button>
+        </div>
+        <label className="block text-sm text-[#c8bea9]">Tipo de arma / Alcance<select value={weapon.tipo_ataque} onChange={(event) => updateWeapon(index, { tipo_ataque: event.target.value })} className={fieldClass}>
+          {!WEAPON_ATTACK_TYPES.includes(weapon.tipo_ataque as (typeof WEAPON_ATTACK_TYPES)[number]) && <option value={weapon.tipo_ataque}>Mantener tipo existente: {weapon.tipo_ataque}</option>}
+          {WEAPON_ATTACK_TYPES.map((attackType) => <option key={attackType} value={attackType}>{attackType}</option>)}
+        </select></label>
+        {weapon.tipo_ataque === "Ataque a distancia" && <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm text-[#c8bea9]">Alcance mínimo<input type="number" min="0" step="1" value={weapon.alcance_min} onChange={(event) => updateWeapon(index, { alcance_min: Number(event.target.value) || 0 })} className={fieldClass} /></label>
+          <label className="text-sm text-[#c8bea9]">Alcance máximo<input type="number" min="0" step="1" value={weapon.alcance_max} onChange={(event) => updateWeapon(index, { alcance_max: Number(event.target.value) || 0 })} className={fieldClass} /></label>
+        </div>}
+        <fieldset>
+          <legend className="text-sm text-[#c8bea9]">Dados</legend>
+          <div className="mt-2 grid gap-3 sm:grid-cols-3">
+            {([
+              { color: "blanco", plural: "blancos" },
+              { color: "rojo", plural: "rojos" },
+              { color: "negro", plural: "negros" },
+            ] as const).map(({ color, plural }) => <div key={color} role="group" aria-label={`Dados ${plural}`} title={`Dados ${plural}`} className="flex items-center gap-2 border border-[#a58b55]/20 px-2 py-2">
+              <DieMarker color={color} decorative />
+              <button type="button" aria-label={`Quitar un dado ${plural}`} onClick={() => updateWeaponDice(index, color, Math.max(0, weapon.dados[color] - 1))} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">−</button>
+              <input type="number" min="0" step="1" aria-label={`Cantidad de dados ${plural}`} value={weapon.dados[color]} onChange={(event) => updateWeaponDice(index, color, Math.max(0, Math.floor(Number(event.target.value) || 0)))} className="w-14 border border-[#a58b55]/30 bg-[#1a1915] px-1 py-1 text-center text-sm" />
+              <button type="button" aria-label={`Añadir un dado ${plural}`} onClick={() => updateWeaponDice(index, color, weapon.dados[color] + 1)} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">+</button>
+            </div>)}
+          </div>
+        </fieldset>
+        <label className="flex items-center gap-2 text-sm text-[#c8bea9]"><input type="checkbox" checked={weapon.gana_incremento_impacto} onChange={(event) => updateWeapon(index, { gana_incremento_impacto: event.target.checked })} />Gana Incremento a impacto</label>
+        <label className="block text-sm text-[#c8bea9]">Reglas del arma (opcional)<textarea rows={2} value={weapon.reglas} onChange={(event) => updateWeapon(index, { reglas: event.target.value })} className={fieldClass} /></label>
+      </fieldset>)}
+      {!weapons.length && <p className="text-xs text-[#817967]">No hay armas añadidas; este campo puede dejarse vacío.</p>}
+    </section>
+  );
 }
 
 function Status({ error, success }: { error: string; success: string }) {
@@ -363,7 +431,7 @@ function SearchableCardMultiSelect({
   );
 }
 
-function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; onChange: (values: string[]) => void }) {
+function SpecialRulesPicker({ selectedIds, onChange, title = "Reglas especiales" }: { selectedIds: string[]; onChange: (values: string[]) => void; title?: string }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const searchId = useId();
@@ -385,7 +453,7 @@ function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; 
     <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="font-serif text-lg text-[#d5b875]">Reglas especiales</h3>
+          <h3 className="font-serif text-lg text-[#d5b875]">{title}</h3>
           <p className="text-xs text-[#817967]">Seleccionadas: {selectedIds.length}</p>
         </div>
         <button type="button" aria-expanded={open} onClick={() => setOpen((currentlyOpen) => !currentlyOpen)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">
@@ -400,7 +468,7 @@ function SpecialRulesPicker({ selectedIds, onChange }: { selectedIds: string[]; 
       </ul>}
       {unknownIds.length > 0 && <p className="text-xs text-amber-200">{unknownIds.length} ID(s) desconocido(s) se conservarán al guardar.</p>}
       {open && <>
-        <label htmlFor={searchId} className="sr-only">Buscar reglas especiales</label>
+        <label htmlFor={searchId} className="sr-only">Buscar {title.toLowerCase()}</label>
         <input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por nombre, texto o ID..." className="w-full border border-[#a58b55]/35 bg-[#11110f] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
         <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
           {filteredRules.map((rule) => {
@@ -800,6 +868,7 @@ export function CardsTab({ supabase }: Props) {
       datos.tipo_dado_defensa = getDefenseDieColor(datos.tipo_dado_defensa);
       if (typeof datos.tipo_unidad !== "string" || !datos.tipo_unidad.trim()) datos.tipo_unidad = "Infantería";
     }
+    if (type === "unidad" || type === "mejora") datos.tiene_reverso = hasCardBack(card.datos);
     if (type === "mejora" && typeof datos.tipo_mejora === "string") {
       datos.tipo_mejora = findUpgradeCategory(datos.tipo_mejora)?.slug ?? datos.tipo_mejora;
     }
@@ -847,6 +916,9 @@ export function CardsTab({ supabase }: Props) {
   const specialRuleIds = Array.isArray(form.datos.reglas_especiales)
     ? form.datos.reglas_especiales.filter((value): value is string => typeof value === "string")
     : [];
+  const reverseSpecialRuleIds = Array.isArray(form.datos.reglas_especiales_reverso)
+    ? form.datos.reglas_especiales_reverso.filter((value): value is string => typeof value === "string")
+    : [];
   const keywordValues = normalizeKeywordValues(form.datos.palabras_clave);
   const savedUnitIconUrl = typeof form.datos.icono_url === "string" ? form.datos.icono_url : "";
   const savedBackImageUrl = typeof form.datos.reverso_url === "string" ? form.datos.reverso_url : "";
@@ -880,51 +952,20 @@ export function CardsTab({ supabase }: Props) {
     setForm((current) => ({ ...current, datos: { ...current.datos, [key]: value } }));
   }
 
-  function updateWeapon(index: number, patch: Partial<UnitWeapon>) {
+  function setHasBack(enabled: boolean) {
     setForm((current) => {
-      const weapons = parseUnitWeapons(current.datos.armas);
-      return {
-        ...current,
-        datos: {
-          ...current.datos,
-          armas: weapons.map((weapon, weaponIndex) => {
-            if (weaponIndex !== index) return weapon;
-            const typeChanged = patch.tipo_ataque !== undefined && patch.tipo_ataque !== weapon.tipo_ataque;
-            return {
-              ...weapon,
-              ...patch,
-              alcance_min: typeChanged ? 0 : patch.alcance_min ?? weapon.alcance_min,
-              alcance_max: typeChanged ? 0 : patch.alcance_max ?? weapon.alcance_max,
-              alcance_original: typeChanged ? undefined : weapon.alcance_original,
-              dados: patch.dados ? { ...weapon.dados, ...patch.dados } : weapon.dados,
-            };
-          }),
-        },
-      };
+      const datos: Record<string, unknown> = { ...current.datos, tiene_reverso: enabled };
+      if (!enabled) {
+        for (const key of ["reverso_url", "armas_reverso", "reglas_especiales_reverso", "reverso_texto", "texto_reverso", "reglas_reverso", "reverso_reglas"]) {
+          delete datos[key];
+        }
+      }
+      return { ...current, datos };
     });
-  }
-
-  function updateWeaponDice(index: number, color: keyof UnitWeapon["dados"], value: number) {
-    setForm((current) => {
-      const weapons = parseUnitWeapons(current.datos.armas);
-      return {
-        ...current,
-        datos: {
-          ...current.datos,
-          armas: weapons.map((weapon, weaponIndex) => weaponIndex === index
-            ? { ...weapon, dados: { ...weapon.dados, [color]: value } }
-            : weapon),
-        },
-      };
-    });
-  }
-
-  function addWeapon() {
-    setForm((current) => ({ ...current, datos: { ...current.datos, armas: [...parseUnitWeapons(current.datos.armas), emptyWeapon()] } }));
-  }
-
-  function removeWeapon(index: number) {
-    setForm((current) => ({ ...current, datos: { ...current.datos, armas: parseUnitWeapons(current.datos.armas).filter((_, weaponIndex) => weaponIndex !== index) } }));
+    if (!enabled) {
+      setBackImageFile(null);
+      chooseBackImagePreview(null);
+    }
   }
 
   function updateUpgradeSlots(slug: string, value: number) {
@@ -956,6 +997,20 @@ export function CardsTab({ supabase }: Props) {
       parsed.palabras_clave = keywordValues;
       if (Array.isArray(form.datos.reglas_especiales)) {
         parsed.reglas_especiales = [...new Set(specialRuleIds)];
+      }
+    }
+    if (form.tipo_carta === "unidad" || form.tipo_carta === "mejora") {
+      if (form.datos.tiene_reverso === true) {
+        parsed.tiene_reverso = true;
+        if (form.tipo_carta === "unidad") {
+          parsed.armas_reverso = serializeUnitWeapons(form.datos.armas_reverso);
+          parsed.reglas_especiales_reverso = [...new Set(reverseSpecialRuleIds)];
+        }
+      } else {
+        parsed.tiene_reverso = false;
+        for (const key of ["reverso_url", "armas_reverso", "reglas_especiales_reverso", "reverso_texto", "texto_reverso", "reglas_reverso", "reverso_reglas"]) {
+          delete parsed[key];
+        }
       }
     }
     for (const field of cardDataFields[form.tipo_carta]) {
@@ -1000,13 +1055,15 @@ export function CardsTab({ supabase }: Props) {
       }
       let imagen_url = form.imagen_url || null;
       if (form.tipo_carta === "unidad" || form.tipo_carta === "mejora") {
-        let reverso_url = typeof datos.reverso_url === "string" && datos.reverso_url.trim() ? datos.reverso_url.trim() : null;
-        if (backImageFile) {
-          reverso_url = await uploadImage(supabase, backImageFile, "cartas/reversos");
-          const backImagePath = new URL(reverso_url).pathname.split(`/${bucketName}/`)[1];
-          if (backImagePath) uploadedPaths.push(decodeURIComponent(backImagePath));
+        if (datos.tiene_reverso === true) {
+          let reverso_url = typeof datos.reverso_url === "string" && datos.reverso_url.trim() ? datos.reverso_url.trim() : null;
+          if (backImageFile) {
+            reverso_url = await uploadImage(supabase, backImageFile, "cartas/reversos");
+            const backImagePath = new URL(reverso_url).pathname.split(`/${bucketName}/`)[1];
+            if (backImagePath) uploadedPaths.push(decodeURIComponent(backImagePath));
+          }
+          datos.reverso_url = reverso_url;
         }
-        datos.reverso_url = reverso_url;
       }
       if (form.tipo_carta === "unidad" && unitIconFile) {
         const iconUrl = await uploadImage(supabase, unitIconFile, "cartas/iconos");
@@ -1097,10 +1154,19 @@ export function CardsTab({ supabase }: Props) {
             {(imagePreviewUrl || form.imagen_url) && <div className="flex justify-center border border-[#a58b55]/25 bg-[#1a1915] p-3"><CardImageViewer frontUrl={imagePreviewUrl ?? form.imagen_url} cardName={form.nombre || "Carta"} cardType={form.tipo_carta} cardData={form.datos} className="h-48 w-auto max-w-full" /></div>}
           </>}
           {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora") && <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
-            <h3 className="font-serif text-lg text-[#d5b875]">Parte trasera (opcional)</h3>
-            <label className="block text-sm text-[#c8bea9]">URL del reverso<input value={savedBackImageUrl} onChange={(e) => { setBackImageFile(null); chooseBackImagePreview(null); updateDataValue("reverso_url", e.target.value); }} className={fieldClass} /></label>
-            <label className="block text-sm text-[#c8bea9]">Subir reverso<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setBackImageFile(file); chooseBackImagePreview(file); }} className={fieldClass} /></label>
-            {(backImagePreviewUrl || savedBackImageUrl) && <div className="flex justify-center border border-[#a58b55]/25 bg-[#1a1915] p-3"><CardImageViewer frontUrl={backImagePreviewUrl ?? savedBackImageUrl} cardName={`${form.nombre || "Carta"} (reverso)`} cardType={form.tipo_carta} cardData={form.datos} className="h-48 w-auto max-w-full" /></div>}
+            <label className="flex items-center gap-3 text-sm text-[#c8bea9]">
+              <input type="checkbox" checked={form.datos.tiene_reverso === true} onChange={(event) => setHasBack(event.target.checked)} />
+              <span className="font-serif text-lg text-[#d5b875]">Tiene parte trasera</span>
+            </label>
+            {form.datos.tiene_reverso === true && <>
+              <label className="block text-sm text-[#c8bea9]">URL del reverso<input value={savedBackImageUrl} onChange={(e) => { setBackImageFile(null); chooseBackImagePreview(null); updateDataValue("reverso_url", e.target.value); }} className={fieldClass} /></label>
+              <label className="block text-sm text-[#c8bea9]">Subir reverso<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setBackImageFile(file); chooseBackImagePreview(file); }} className={fieldClass} /></label>
+              {(backImagePreviewUrl || savedBackImageUrl) && <div className="flex justify-center border border-[#a58b55]/25 bg-[#1a1915] p-3"><CardImageViewer frontUrl={backImagePreviewUrl ?? savedBackImageUrl} cardName={`${form.nombre || "Carta"} (reverso)`} cardType={form.tipo_carta} cardData={form.datos} className="h-48 w-auto max-w-full" /></div>}
+              {form.tipo_carta === "unidad" && <>
+                <UnitWeaponsEditor title="Armas del reverso" value={form.datos.armas_reverso} onChange={(weapons) => updateDataValue("armas_reverso", weapons)} />
+                <SpecialRulesPicker selectedIds={reverseSpecialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales_reverso", ruleIds)} title="Reglas especiales del reverso" />
+              </>}
+            </>}
           </section>}
           <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>
           <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
@@ -1124,45 +1190,7 @@ export function CardsTab({ supabase }: Props) {
                   </button>)}
                 </div>
               </section>
-              <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-serif text-lg text-[#d5b875]">Armas</h3>
-                  <button type="button" onClick={addWeapon} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">+ Añadir arma</button>
-                </div>
-                {parseUnitWeapons(form.datos.armas).map((weapon, index) => <fieldset key={index} className="space-y-3 border border-[#a58b55]/25 bg-[#11110f] p-4">
-                  <legend className="flex items-center gap-2 px-2 text-sm text-[#c8bea9]">Arma {index + 1}{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/35 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</legend>
-                  <div className="flex items-end gap-3">
-                    <label className="min-w-0 flex-1 text-sm text-[#c8bea9]">Nombre del arma<input value={weapon.nombre} onChange={(event) => updateWeapon(index, { nombre: event.target.value })} className={fieldClass} /></label>
-                    <button type="button" onClick={() => removeWeapon(index)} aria-label={`Eliminar arma ${index + 1}`} className="mb-0.5 border border-red-400/40 px-3 py-3 text-sm text-red-300">Eliminar</button>
-                  </div>
-                  <label className="block text-sm text-[#c8bea9]">Tipo de arma / Alcance<select value={weapon.tipo_ataque} onChange={(event) => updateWeapon(index, { tipo_ataque: event.target.value })} className={fieldClass}>
-                    {!WEAPON_ATTACK_TYPES.includes(weapon.tipo_ataque as (typeof WEAPON_ATTACK_TYPES)[number]) && <option value={weapon.tipo_ataque}>Mantener tipo existente: {weapon.tipo_ataque}</option>}
-                    {WEAPON_ATTACK_TYPES.map((attackType) => <option key={attackType} value={attackType}>{attackType}</option>)}
-                  </select></label>
-                  {weapon.tipo_ataque === "Ataque a distancia" && <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-sm text-[#c8bea9]">Alcance mínimo<input type="number" min="0" step="1" value={weapon.alcance_min} onChange={(event) => updateWeapon(index, { alcance_min: Number(event.target.value) || 0 })} className={fieldClass} /></label>
-                    <label className="text-sm text-[#c8bea9]">Alcance máximo<input type="number" min="0" step="1" value={weapon.alcance_max} onChange={(event) => updateWeapon(index, { alcance_max: Number(event.target.value) || 0 })} className={fieldClass} /></label>
-                  </div>}
-                  <fieldset>
-                    <legend className="text-sm text-[#c8bea9]">Dados</legend>
-                    <div className="mt-2 grid gap-3 sm:grid-cols-3">
-                      {([
-                        { color: "blanco", plural: "blancos" },
-                        { color: "rojo", plural: "rojos" },
-                        { color: "negro", plural: "negros" },
-                      ] as const).map(({ color, plural }) => <div key={color} role="group" aria-label={`Dados ${plural}`} title={`Dados ${plural}`} className="flex items-center gap-2 border border-[#a58b55]/20 px-2 py-2">
-                        <DieMarker color={color} decorative />
-                        <button type="button" aria-label={`Quitar un dado ${plural}`} onClick={() => updateWeaponDice(index, color, Math.max(0, weapon.dados[color] - 1))} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">−</button>
-                        <input type="number" min="0" step="1" aria-label={`Cantidad de dados ${plural}`} value={weapon.dados[color]} onChange={(event) => updateWeaponDice(index, color, Math.max(0, Math.floor(Number(event.target.value) || 0)))} className="w-14 border border-[#a58b55]/30 bg-[#1a1915] px-1 py-1 text-center text-sm" />
-                        <button type="button" aria-label={`Añadir un dado ${plural}`} onClick={() => updateWeaponDice(index, color, weapon.dados[color] + 1)} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">+</button>
-                      </div>)}
-                    </div>
-                  </fieldset>
-                  <label className="flex items-center gap-2 text-sm text-[#c8bea9]"><input type="checkbox" checked={weapon.gana_incremento_impacto} onChange={(event) => updateWeapon(index, { gana_incremento_impacto: event.target.checked })} />Gana Incremento a impacto</label>
-                  <label className="block text-sm text-[#c8bea9]">Reglas del arma (opcional)<textarea rows={2} value={weapon.reglas} onChange={(event) => updateWeapon(index, { reglas: event.target.value })} className={fieldClass} /></label>
-                </fieldset>)}
-                {!parseUnitWeapons(form.datos.armas).length && <p className="text-xs text-[#817967]">No hay armas añadidas; este campo puede dejarse vacío.</p>}
-              </section>
+              <UnitWeaponsEditor title="Armas" value={form.datos.armas} onChange={(weapons) => updateDataValue("armas", weapons)} />
               <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Reglas de inclusión</h3>
                 <div className="grid gap-4 md:grid-cols-2">

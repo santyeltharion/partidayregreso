@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardEscortList } from "@/components/card-escort-list";
 import { KeywordChips } from "@/components/keyword-chips";
-import type { Card } from "@/lib/game-data";
+import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
+import { getLegacyCardBackText, hasCardBack, parseUnitWeapons, type Card } from "@/lib/game-data";
+import { SPECIAL_RULES } from "@/lib/special-rules";
 
 export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | null; cards?: Card[]; onClose: () => void }) {
+  const [flippedCardId, setFlippedCardId] = useState<string | null>(null);
+  const showBack = Boolean(card && flippedCardId === card.id);
+
   useEffect(() => {
     if (!card) return;
     function closeOnEscape(event: KeyboardEvent) {
@@ -17,6 +22,12 @@ export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | 
   }, [card, onClose]);
 
   if (!card) return null;
+  const reverseImageUrl = typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null;
+  const reverseWeapons = parseUnitWeapons(card.datos.armas_reverso);
+  const reverseRuleIds = Array.isArray(card.datos.reglas_especiales_reverso)
+    ? card.datos.reglas_especiales_reverso.filter((value): value is string => typeof value === "string")
+    : [];
+  const legacyBackText = getLegacyCardBackText(card.datos);
 
   return (
     <div role="presentation" onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
@@ -29,15 +40,39 @@ export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | 
           <button type="button" onClick={onClose} aria-label="Cerrar carta" className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Cerrar</button>
         </div>
         <div className="mt-5 grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          {card.imagen_url && <div className="flex items-center justify-center">
-            <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-[60vh] max-h-[480px] w-auto max-w-full" />
+          {(card.imagen_url || reverseImageUrl) && <div className="flex items-center justify-center">
+            <CardImageViewer key={card.id} frontUrl={card.imagen_url ?? reverseImageUrl!} backUrl={reverseImageUrl} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-[60vh] max-h-[480px] w-auto max-w-full" onSideChange={(showingBack) => setFlippedCardId(showingBack ? card.id : null)} />
           </div>}
           <div className="space-y-4">
+            {!card.imagen_url && !reverseImageUrl && hasCardBack(card.datos) && <button type="button" aria-pressed={showBack} onClick={() => setFlippedCardId(showBack ? null : card.id)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">{showBack ? "Ver anverso" : "Ver reverso"}</button>}
             <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.es_unica ? " · Única" : ""}</p>
-            {card.tipo_carta === "unidad" && card.datos.solitario === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Solitario</p>}
-            {card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
-            <CardEscortList values={card.datos.sequito} cards={cards} />
-            <KeywordChips values={card.datos.palabras_clave} />
+            {showBack ? <>
+              <section className="space-y-3">
+                <h3 className="font-serif text-lg text-[#d5b875]">Parte trasera</h3>
+                {reverseWeapons.length > 0 && <div>
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-[#d5b875]">Armas</h4>
+                  <ul className="mt-2 space-y-3">{reverseWeapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-xs text-[#c8bea9]">
+                    <p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{weapon.tipo_ataque === "Ataque a distancia" ? ` (${weapon.alcance_min}-${weapon.alcance_max})` : ""}{weapon.gana_incremento_impacto ? " · Impacto +" : ""}</p>
+                    <div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>
+                    {weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}
+                  </li>)}</ul>
+                </div>}
+                {reverseRuleIds.length > 0 && <div>
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-[#d5b875]">Reglas especiales</h4>
+                  <ul className="mt-2 space-y-2">{reverseRuleIds.map((id) => {
+                    const rule = SPECIAL_RULES.find((item) => item.id === id);
+                    return <li key={id} className="text-sm text-[#c8bea9]"><span className="text-[#e5d4ad]">{rule?.name ?? id}</span>{rule?.text && <p className="mt-1 text-xs leading-5 text-[#aaa18e]">{rule.text}</p>}</li>;
+                  })}</ul>
+                </div>}
+                {legacyBackText && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{legacyBackText}</p>}
+                {!reverseWeapons.length && !reverseRuleIds.length && !legacyBackText && <p className="text-sm text-[#817967]">No hay datos adicionales en el reverso.</p>}
+              </section>
+            </> : <>
+              {card.tipo_carta === "unidad" && card.datos.solitario === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Solitario</p>}
+              {card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
+              <CardEscortList values={card.datos.sequito} cards={cards} />
+              <KeywordChips values={card.datos.palabras_clave} />
+            </>}
           </div>
         </div>
       </section>
