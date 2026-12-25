@@ -11,10 +11,14 @@ import {
   type CardType,
   type Army,
   type ListContent,
+  type UnitWeapon,
   getUpgradeSlotCounts,
+  getUnitPortraitUrl,
+  parseUnitWeapons,
   slugify,
   UNIT_CATEGORIES,
   UPGRADE_CATEGORIES,
+  WEAPON_ATTACK_TYPES,
 } from "@/lib/game-data";
 import { getCardsPermissionHint } from "@/lib/supabase";
 
@@ -52,6 +56,31 @@ const fieldClass =
   "mt-2 w-full border border-[#a58b55]/40 bg-[#11110f] px-4 py-3 text-[#eee6d5] outline-none focus:border-[#d5b875]";
 const buttonClass =
   "bg-[#c5a96b] px-5 py-3 text-sm font-semibold uppercase tracking-widest text-[#11110f] transition hover:bg-[#d5b875] disabled:opacity-50";
+const emptyWeapon = (): UnitWeapon => ({
+  nombre: "",
+  tipo_ataque: WEAPON_ATTACK_TYPES[0],
+  alcance_min: 0,
+  alcance_max: 0,
+  dados: { blanco: 0, rojo: 0, negro: 0 },
+  reglas: "",
+});
+
+function serializeUnitWeapons(value: unknown) {
+  return parseUnitWeapons(value)
+    .filter((weapon) => weapon.nombre.trim() || weapon.reglas.trim() || Object.values(weapon.dados).some(Boolean) || weapon.alcance_min > 0 || weapon.alcance_max > 0)
+    .map((weapon) => ({
+      ...weapon.extra,
+      nombre: weapon.nombre.trim(),
+      tipo_ataque: weapon.tipo_ataque,
+      alcance: weapon.tipo_ataque === "Ataque a distancia" || weapon.alcance_min || weapon.alcance_max
+        ? `${weapon.alcance_min}-${weapon.alcance_max}`
+        : weapon.alcance_original ?? "",
+      dados: Object.values(weapon.dados).some(Boolean) || weapon.dados_original == null
+        ? `blanco:${weapon.dados.blanco}; rojo:${weapon.dados.rojo}; negro:${weapon.dados.negro}`
+        : weapon.dados_original,
+      reglas: weapon.reglas.trim() || null,
+    }));
+}
 
 function Status({ error, success }: { error: string; success: string }) {
   return (
@@ -474,12 +503,8 @@ const cardDataFields: Record<CardType, DataField[]> = {
     { key: "valor", label: "Valor", kind: "number" },
     { key: "velocidad", label: "Velocidad", kind: "number" },
     { key: "defensa", label: "Defensa", kind: "text" },
-    { key: "incrementos_ataque", label: "Incrementos de ataque", kind: "text" },
-    { key: "incrementos_defensa", label: "Incrementos de defensa", kind: "text" },
-    { key: "armas", label: "Armas (JSON)", kind: "json" },
-    { key: "peana_base", label: "Peana base", kind: "text" },
-    { key: "peanas_opcionales", label: "Peanas opcionales (una por línea)", kind: "list", optional: true },
-    { key: "aliados_de", label: "Aliados de (slugs, uno por línea)", kind: "list", optional: true },
+    { key: "incrementos_ataque", label: "Incremento en ataque", kind: "select", options: ["", "Incremento a impacto", "Incremento a crítico"], optional: true },
+    { key: "incrementos_defensa", label: "Incremento en defensa", kind: "select", options: ["", "Incremento a bloqueo"], optional: true },
   ],
   mejora: [
     { key: "tipo_mejora", label: "Tipo de mejora", kind: "text" },
@@ -512,6 +537,8 @@ function emptyCardData(type: CardType) {
   ]));
   if (type === "unidad") {
     data.mejoras_slots = Object.fromEntries(UPGRADE_CATEGORIES.map(({ slug }) => [slug, 0]));
+    data.armas = [];
+    data.icono_url = "";
     data.depende_de = "";
     data.imposible_si = "";
     data.es_aliado = false;
@@ -556,6 +583,7 @@ export function CardsTab({ supabase }: Props) {
   const [form, setForm] = useState<CardForm>(emptyCard);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [unitIconFile, setUnitIconFile] = useState<File | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -564,6 +592,7 @@ export function CardsTab({ supabase }: Props) {
   const [cardsLoaded, setCardsLoaded] = useState(false);
   const linkedEditId = useRef<string | null>(null);
   const { url: imagePreviewUrl, choose: chooseImagePreview } = useObjectUrl();
+  const { url: unitIconPreviewUrl, choose: chooseUnitIconPreview } = useObjectUrl();
 
   const load = useCallback(async () => {
     try {
@@ -593,6 +622,10 @@ export function CardsTab({ supabase }: Props) {
     if (type === "unidad") {
       const savedSlots = getUpgradeSlotCounts(card.datos);
       if (Object.keys(savedSlots).length) datos.mejoras_slots = { ...getUpgradeSlotCounts(datos), ...savedSlots };
+      datos.armas = parseUnitWeapons(card.datos.armas);
+      datos.icono_url = Object.hasOwn(card.datos, "icono_url")
+        ? typeof card.datos.icono_url === "string" ? card.datos.icono_url : ""
+        : card.imagen_url ?? "";
     }
     if (type === "mejora" && typeof datos.tipo_mejora === "string") {
       datos.tipo_mejora = findUpgradeCategory(datos.tipo_mejora)?.slug ?? datos.tipo_mejora;
@@ -601,10 +634,12 @@ export function CardsTab({ supabase }: Props) {
     setForm({ nombre: card.nombre, es_unica: card.es_unica, tipo_carta: type, faccion: card.faccion ?? "", puntos: card.puntos, imagen_url: card.imagen_url ?? "", reglas_texto: card.reglas_texto ?? "", datos });
     setDrafts(Object.fromEntries(cardDataFields[type].map((field) => [field.key, dataText(field, card.datos?.[field.key])])));
     setImageFile(null);
+    setUnitIconFile(null);
     chooseImagePreview(null);
+    chooseUnitIconPreview(null);
     setError("");
     setSuccess("");
-  }, [chooseImagePreview]);
+  }, [chooseImagePreview, chooseUnitIconPreview]);
 
   useEffect(() => {
     if (!cardsLoaded) return;
@@ -628,18 +663,23 @@ export function CardsTab({ supabase }: Props) {
   const permittedUpgradeIds = Array.isArray(form.datos.mejoras_permitidas)
     ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
     : [];
+  const savedUnitIconUrl = typeof form.datos.icono_url === "string" ? form.datos.icono_url : "";
 
   function reset() {
     setEditingId(null);
     setForm(emptyCard);
     setDrafts({});
     setImageFile(null);
+    setUnitIconFile(null);
     chooseImagePreview(null);
+    chooseUnitIconPreview(null);
   }
 
   function changeType(type: CardType) {
     setForm({ ...form, tipo_carta: type, datos: emptyCardData(type) });
     setDrafts({});
+    setUnitIconFile(null);
+    chooseUnitIconPreview(null);
   }
 
   function updateField(field: DataField, value: unknown) {
@@ -648,6 +688,53 @@ export function CardsTab({ supabase }: Props) {
 
   function updateDataValue(key: string, value: unknown) {
     setForm((current) => ({ ...current, datos: { ...current.datos, [key]: value } }));
+  }
+
+  function updateWeapon(index: number, patch: Partial<UnitWeapon>) {
+    setForm((current) => {
+      const weapons = parseUnitWeapons(current.datos.armas);
+      return {
+        ...current,
+        datos: {
+          ...current.datos,
+          armas: weapons.map((weapon, weaponIndex) => {
+            if (weaponIndex !== index) return weapon;
+            const typeChanged = patch.tipo_ataque !== undefined && patch.tipo_ataque !== weapon.tipo_ataque;
+            return {
+              ...weapon,
+              ...patch,
+              alcance_min: typeChanged ? 0 : patch.alcance_min ?? weapon.alcance_min,
+              alcance_max: typeChanged ? 0 : patch.alcance_max ?? weapon.alcance_max,
+              alcance_original: typeChanged ? undefined : weapon.alcance_original,
+              dados: patch.dados ? { ...weapon.dados, ...patch.dados } : weapon.dados,
+            };
+          }),
+        },
+      };
+    });
+  }
+
+  function updateWeaponDice(index: number, color: keyof UnitWeapon["dados"], value: number) {
+    setForm((current) => {
+      const weapons = parseUnitWeapons(current.datos.armas);
+      return {
+        ...current,
+        datos: {
+          ...current.datos,
+          armas: weapons.map((weapon, weaponIndex) => weaponIndex === index
+            ? { ...weapon, dados: { ...weapon.dados, [color]: value } }
+            : weapon),
+        },
+      };
+    });
+  }
+
+  function addWeapon() {
+    setForm((current) => ({ ...current, datos: { ...current.datos, armas: [...parseUnitWeapons(current.datos.armas), emptyWeapon()] } }));
+  }
+
+  function removeWeapon(index: number) {
+    setForm((current) => ({ ...current, datos: { ...current.datos, armas: parseUnitWeapons(current.datos.armas).filter((_, weaponIndex) => weaponIndex !== index) } }));
   }
 
   function updateUpgradeSlots(slug: string, value: number) {
@@ -662,6 +749,8 @@ export function CardsTab({ supabase }: Props) {
       const slotCounts = getUpgradeSlotCounts(form.datos);
       parsed.mejoras_slots = slotCounts;
       parsed.ranuras_mejora = Object.entries(slotCounts).flatMap(([slug, count]) => Array.from({ length: count }, () => slug));
+      parsed.armas = serializeUnitWeapons(form.datos.armas);
+      parsed.icono_url = typeof form.datos.icono_url === "string" && form.datos.icono_url.trim() ? form.datos.icono_url.trim() : null;
       parsed.depende_de = typeof form.datos.depende_de === "string" && form.datos.depende_de ? form.datos.depende_de : null;
       parsed.imposible_si = typeof form.datos.imposible_si === "string" && form.datos.imposible_si ? form.datos.imposible_si : null;
       parsed.es_aliado = Boolean(form.datos.es_aliado);
@@ -706,34 +795,44 @@ export function CardsTab({ supabase }: Props) {
     setBusy(true);
     setError("");
     setSuccess("");
-    let uploadedPath: string | null = null;
+    const uploadedPaths: string[] = [];
     try {
       const datos = parseData();
       if (form.tipo_carta === "mejora" && (typeof datos.tipo_mejora !== "string" || !datos.tipo_mejora.trim())) {
         throw new Error("Selecciona un tipo de mejora.");
       }
       let imagen_url = form.imagen_url || null;
+      if (form.tipo_carta === "unidad" && unitIconFile) {
+        const iconUrl = await uploadImage(supabase, unitIconFile, "cartas/iconos");
+        const iconPath = new URL(iconUrl).pathname.split(`/${bucketName}/`)[1];
+        if (iconPath) uploadedPaths.push(decodeURIComponent(iconPath));
+        datos.icono_url = iconUrl;
+      }
       if (imageFile) {
         imagen_url = await uploadImage(supabase, imageFile, "cartas");
-        uploadedPath = new URL(imagen_url).pathname.split(`/${bucketName}/`)[1] ?? null;
+        const imagePath = new URL(imagen_url).pathname.split(`/${bucketName}/`)[1];
+        if (imagePath) uploadedPaths.push(decodeURIComponent(imagePath));
       }
       const payload = { nombre: form.nombre.trim(), es_unica: form.es_unica, tipo_carta: form.tipo_carta, faccion: form.faccion || null, puntos: Number(form.puntos), imagen_url, reglas_texto: form.reglas_texto || null, datos };
       const result = editingId
         ? await supabase.from("cartas").update(payload).eq("id", editingId)
         : await supabase.from("cartas").insert(payload);
-      if (result.error) {
-        if (uploadedPath) {
-          const { error: cleanupError } = await supabase.storage.from(bucketName).remove([decodeURIComponent(uploadedPath)]);
-          if (cleanupError) throw new Error(`${result.error.message}. Tampoco se pudo limpiar la imagen: ${cleanupError.message}`);
-        }
-        throw new Error(getCardsPermissionHint(result.error) ?? result.error.message);
-      }
+      if (result.error) throw new Error(getCardsPermissionHint(result.error) ?? result.error.message);
       const wasEditing = Boolean(editingId);
       reset();
       setSuccess(wasEditing ? "Carta actualizada." : "Carta creada.");
       await load();
     } catch (saveError) {
-      setError(`No se pudo guardar la carta: ${messageOf(saveError)}`);
+      let saveMessage = messageOf(saveError);
+      if (uploadedPaths.length) {
+        try {
+          const { error: cleanupError } = await supabase.storage.from(bucketName).remove(uploadedPaths);
+          if (cleanupError) saveMessage += ` Tampoco se pudieron limpiar las imágenes subidas: ${cleanupError.message}`;
+        } catch (cleanupError) {
+          saveMessage += ` Tampoco se pudieron limpiar las imágenes subidas: ${messageOf(cleanupError)}`;
+        }
+      }
+      setError(`No se pudo guardar la carta: ${saveMessage}`);
     } finally {
       setBusy(false);
     }
@@ -765,9 +864,24 @@ export function CardsTab({ supabase }: Props) {
           <label className="block text-sm text-[#c8bea9]">Ejército<select value={form.faccion} onChange={(e) => setForm({ ...form, faccion: e.target.value })} className={fieldClass}><option value="">Común / Sin ejército</option>{factions.map((faction) => <option key={faction.id} value={faction.slug}>{faction.nombre}</option>)}</select></label>
           {form.faccion && factions.find((f) => f.slug === form.faccion) && <div className="flex items-center gap-2 text-sm text-[#aaa18e]"><IconPreview src={factions.find((f) => f.slug === form.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === form.faccion)?.color_hex} />{factions.find((f) => f.slug === form.faccion)?.nombre}</div>}
           <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>
-          <label className="block text-sm text-[#c8bea9]">{form.tipo_carta === "unidad" ? "Icono de unidad · URL" : "Imagen URL"}<input value={form.imagen_url} onChange={(e) => setForm({ ...form, imagen_url: e.target.value })} className={fieldClass} /></label>
-          <label className="block text-sm text-[#c8bea9]">{form.tipo_carta === "unidad" ? "Icono de unidad · subir archivo" : "Subir imagen"}<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
-          {(imagePreviewUrl || form.imagen_url) && <Image src={imagePreviewUrl ?? form.imagen_url} alt={form.tipo_carta === "unidad" ? "Previsualización del icono de unidad" : "Previsualización de la carta"} width={240} height={160} unoptimized className="max-h-40 w-full object-contain bg-[#11110f]" />}
+          {form.tipo_carta === "unidad" ? <>
+            <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
+              <h3 className="font-serif text-lg text-[#d5b875]">Icono de unidad</h3>
+              <label className="block text-sm text-[#c8bea9]">URL del retrato<input value={String(form.datos.icono_url ?? "")} onChange={(e) => { setUnitIconFile(null); chooseUnitIconPreview(null); updateDataValue("icono_url", e.target.value); }} className={fieldClass} /></label>
+              <label className="block text-sm text-[#c8bea9]">Subir retrato<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setUnitIconFile(file); chooseUnitIconPreview(file); }} className={fieldClass} /></label>
+              {(unitIconPreviewUrl || savedUnitIconUrl) && <div className="flex items-center gap-3"><Image src={unitIconPreviewUrl ?? savedUnitIconUrl} alt="Previsualización circular del icono de unidad" width={112} height={112} unoptimized className="h-28 w-28 rounded-full border border-[#a58b55]/50 object-cover" /><span className="text-xs text-[#817967]">Vista circular en las filas de listas</span></div>}
+            </section>
+            <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
+              <h3 className="font-serif text-lg text-[#d5b875]">Imagen de carta</h3>
+              <label className="block text-sm text-[#c8bea9]">URL de la carta<input value={form.imagen_url} onChange={(e) => { setImageFile(null); chooseImagePreview(null); setForm({ ...form, imagen_url: e.target.value }); }} className={fieldClass} /></label>
+              <label className="block text-sm text-[#c8bea9]">Subir imagen de carta<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
+              {(imagePreviewUrl || form.imagen_url) && <div className="flex min-h-40 items-center justify-center border border-[#a58b55]/25 bg-[#11110f] p-3"><Image src={imagePreviewUrl ?? form.imagen_url} alt="Previsualización rectangular de la carta" width={320} height={180} unoptimized className="max-h-48 max-w-full object-contain" /></div>}
+            </section>
+          </> : <>
+            <label className="block text-sm text-[#c8bea9]">Imagen URL<input value={form.imagen_url} onChange={(e) => { setImageFile(null); chooseImagePreview(null); setForm({ ...form, imagen_url: e.target.value }); }} className={fieldClass} /></label>
+            <label className="block text-sm text-[#c8bea9]">Subir imagen<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
+            {(imagePreviewUrl || form.imagen_url) && <Image src={imagePreviewUrl ?? form.imagen_url} alt="Previsualización de la carta" width={240} height={160} unoptimized className="max-h-40 w-full object-contain bg-[#11110f]" />}
+          </>}
           <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>
           <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
             {cardDataFields[form.tipo_carta].map((field) => field.key === "categoria" ? (
@@ -779,8 +893,47 @@ export function CardsTab({ supabase }: Props) {
               </div>
             ) : field.key === "tipo_mejora" ? (
               <div key={field.key} className="text-sm text-[#c8bea9]"><span>{field.label}</span><UpgradeTypeDropdown value={String(form.datos.tipo_mejora ?? "")} onChange={(value) => updateField(field, value)} /></div>
-            ) : <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{field.options?.map((option) => <option key={option} value={option}>{option}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
+            ) : <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{field.optional && typeof form.datos[field.key] === "string" && String(form.datos[field.key]).length > 0 && !field.options?.includes(String(form.datos[field.key])) && <option value={String(form.datos[field.key])}>Mantener valor existente: {String(form.datos[field.key])}</option>}{field.options?.map((option) => <option key={option} value={option}>{option || "Vacío"}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
             {form.tipo_carta === "unidad" && <>
+              <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="font-serif text-lg text-[#d5b875]">Armas</h3>
+                  <button type="button" onClick={addWeapon} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">+ Añadir arma</button>
+                </div>
+                {parseUnitWeapons(form.datos.armas).map((weapon, index) => <fieldset key={index} className="space-y-3 border border-[#a58b55]/25 bg-[#11110f] p-4">
+                  <legend className="px-2 text-sm text-[#c8bea9]">Arma {index + 1}</legend>
+                  <div className="flex items-end gap-3">
+                    <label className="min-w-0 flex-1 text-sm text-[#c8bea9]">Nombre del arma<input value={weapon.nombre} onChange={(event) => updateWeapon(index, { nombre: event.target.value })} className={fieldClass} /></label>
+                    <button type="button" onClick={() => removeWeapon(index)} aria-label={`Eliminar arma ${index + 1}`} className="mb-0.5 border border-red-400/40 px-3 py-3 text-sm text-red-300">Eliminar</button>
+                  </div>
+                  <label className="block text-sm text-[#c8bea9]">Tipo de arma / Alcance<select value={weapon.tipo_ataque} onChange={(event) => updateWeapon(index, { tipo_ataque: event.target.value })} className={fieldClass}>
+                    {!WEAPON_ATTACK_TYPES.includes(weapon.tipo_ataque as (typeof WEAPON_ATTACK_TYPES)[number]) && <option value={weapon.tipo_ataque}>Mantener tipo existente: {weapon.tipo_ataque}</option>}
+                    {WEAPON_ATTACK_TYPES.map((attackType) => <option key={attackType} value={attackType}>{attackType}</option>)}
+                  </select></label>
+                  {weapon.tipo_ataque === "Ataque a distancia" && <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-sm text-[#c8bea9]">Alcance mínimo<input type="number" min="0" step="1" value={weapon.alcance_min} onChange={(event) => updateWeapon(index, { alcance_min: Number(event.target.value) || 0 })} className={fieldClass} /></label>
+                    <label className="text-sm text-[#c8bea9]">Alcance máximo<input type="number" min="0" step="1" value={weapon.alcance_max} onChange={(event) => updateWeapon(index, { alcance_max: Number(event.target.value) || 0 })} className={fieldClass} /></label>
+                  </div>}
+                  <fieldset>
+                    <legend className="text-sm text-[#c8bea9]">Dados</legend>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                      {([
+                        { color: "blanco", label: "Blanco", fill: "#f5f2e8", border: "#a58b55" },
+                        { color: "rojo", label: "Rojo", fill: "#d33b34", border: "#ef8c81" },
+                        { color: "negro", label: "Negro", fill: "#171717", border: "#aaa18e" },
+                      ] as const).map(({ color, label, fill, border }) => <div key={color} className="flex items-center gap-2 border border-[#a58b55]/20 px-2 py-2">
+                        <span aria-hidden className="h-3 w-3 rotate-45 border" style={{ backgroundColor: fill, borderColor: border }} />
+                        <span className="min-w-12 text-xs text-[#c8bea9]">{label}</span>
+                        <button type="button" aria-label={`Quitar un dado ${label.toLowerCase()}`} onClick={() => updateWeaponDice(index, color, Math.max(0, weapon.dados[color] - 1))} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">−</button>
+                        <input type="number" min="0" step="1" aria-label={`Dados ${label.toLowerCase()}`} value={weapon.dados[color]} onChange={(event) => updateWeaponDice(index, color, Math.max(0, Math.floor(Number(event.target.value) || 0)))} className="w-14 border border-[#a58b55]/30 bg-[#1a1915] px-1 py-1 text-center text-sm" />
+                        <button type="button" aria-label={`Añadir un dado ${label.toLowerCase()}`} onClick={() => updateWeaponDice(index, color, weapon.dados[color] + 1)} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">+</button>
+                      </div>)}
+                    </div>
+                  </fieldset>
+                  <label className="block text-sm text-[#c8bea9]">Reglas del arma (opcional)<textarea rows={2} value={weapon.reglas} onChange={(event) => updateWeapon(index, { reglas: event.target.value })} className={fieldClass} /></label>
+                </fieldset>)}
+                {!parseUnitWeapons(form.datos.armas).length && <p className="text-xs text-[#817967]">No hay armas añadidas; este campo puede dejarse vacío.</p>}
+              </section>
               <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Reglas de inclusión</h3>
                 <div className="grid gap-4 md:grid-cols-2">
@@ -816,7 +969,14 @@ export function CardsTab({ supabase }: Props) {
       </section>
       <section>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl text-[#e5d4ad]">Cartas ({cards.length})</h2><input placeholder="Buscar cartas..." value={query} onChange={(e) => setQuery(e.target.value)} className="border border-[#a58b55]/40 bg-[#11110f] px-3 py-2" /></div>
-        <div className="space-y-3">{visibleCards.map((card) => <article key={card.id} className="flex items-center gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-4">{card.imagen_url ? <Image src={card.imagen_url} alt="" width={56} height={72} unoptimized className="h-[72px] w-14 object-contain bg-[#11110f]" /> : <IconPreview src={factions.find((f) => f.slug === card.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === card.faccion)?.color_hex} />}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p></div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button></article>)}</div>
+        <div className="space-y-3">{visibleCards.map((card) => {
+          const unitPortrait = card.tipo_carta === "unidad" ? getUnitPortraitUrl(card) : null;
+          return <article key={card.id} className="flex items-center gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-4">
+            {unitPortrait ? <Image src={unitPortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : card.imagen_url ? <Image src={card.imagen_url} alt="" width={56} height={72} unoptimized className="h-[72px] w-14 object-contain bg-[#11110f]" /> : <IconPreview src={factions.find((f) => f.slug === card.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === card.faccion)?.color_hex} />}
+            {card.tipo_carta === "unidad" && card.imagen_url && unitPortrait !== card.imagen_url && <Image src={card.imagen_url} alt={`Imagen de carta de ${card.nombre}`} width={56} height={72} unoptimized className="h-[72px] w-14 object-contain bg-[#11110f]" />}
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p></div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+          </article>;
+        })}</div>
         <Status error={error} success={success} />
       </section>
     </div>

@@ -70,6 +70,113 @@ export type Card = {
   datos: Record<string, unknown>;
 };
 
+export const WEAPON_ATTACK_TYPES = [
+  "Cuerpo a cuerpo",
+  "Ataque a distancia",
+  "Área",
+] as const;
+
+export type WeaponAttackType = (typeof WEAPON_ATTACK_TYPES)[number];
+export type WeaponDice = { blanco: number; rojo: number; negro: number };
+export type UnitWeapon = {
+  nombre: string;
+  tipo_ataque: string;
+  alcance_min: number;
+  alcance_max: number;
+  dados: WeaponDice;
+  reglas: string;
+  extra?: Record<string, unknown>;
+  dados_original?: unknown;
+  alcance_original?: unknown;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function numberValue(value: unknown) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : 0;
+}
+
+function parseWeaponDice(value: unknown): WeaponDice {
+  const dice: WeaponDice = { blanco: 0, rojo: 0, negro: 0 };
+  if (isRecord(value)) {
+    for (const [color, aliases] of Object.entries({
+      blanco: ["blanco", "white"],
+      rojo: ["rojo", "red"],
+      negro: ["negro", "black"],
+    } satisfies Record<keyof WeaponDice, string[]>)) {
+      const saved = aliases.map((alias) => value[alias]).find((item) => item !== undefined);
+      dice[color as keyof WeaponDice] = numberValue(saved);
+    }
+    return dice;
+  }
+
+  const text = typeof value === "string" ? value : typeof value === "number" ? String(value) : "";
+  for (const [color, aliases] of Object.entries({
+    blanco: ["blanco", "white"],
+    rojo: ["rojo", "red"],
+    negro: ["negro", "black"],
+  } satisfies Record<keyof WeaponDice, string[]>)) {
+    const colorPattern = aliases.join("|");
+    const countBefore = new RegExp(`(\\d+)\\s*(?:dados?\\s*)?(?:${colorPattern})\\b`, "i").exec(text);
+    const countAfter = new RegExp(`(?:${colorPattern})\\s*[:=]?\\s*(\\d+)`, "i").exec(text);
+    dice[color as keyof WeaponDice] = numberValue(countBefore?.[1] ?? countAfter?.[1]);
+  }
+  if (!Object.values(dice).some(Boolean) && /^\s*\d+\s*$/.test(text)) dice.blanco = numberValue(text);
+  return dice;
+}
+
+function parseWeaponRange(value: unknown) {
+  if (isRecord(value)) {
+    return { min: numberValue(value.min), max: numberValue(value.max) };
+  }
+  const numbers = typeof value === "string" ? value.match(/\d+/g)?.map(Number) ?? [] : [];
+  return { min: numberValue(numbers[0]), max: numberValue(numbers[1] ?? numbers[0]) };
+}
+
+function normalizeWeaponAttackType(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return WEAPON_ATTACK_TYPES[0];
+  const normalized = slugify(value);
+  if (/cuerpo|melee|close/.test(normalized)) return WEAPON_ATTACK_TYPES[0];
+  if (/distancia|ranged|range|distance/.test(normalized)) return WEAPON_ATTACK_TYPES[1];
+  if (/area/.test(normalized)) return WEAPON_ATTACK_TYPES[2];
+  return value;
+}
+
+export function parseUnitWeapons(value: unknown): UnitWeapon[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map((weapon) => {
+    const { nombre, tipo_ataque, alcance, dados, reglas, ...extra } = weapon;
+    const range = parseWeaponRange(alcance);
+    return {
+      nombre: typeof nombre === "string" ? nombre : "",
+      tipo_ataque: normalizeWeaponAttackType(tipo_ataque),
+      alcance_min: range.min,
+      alcance_max: range.max,
+      dados: parseWeaponDice(dados),
+      reglas: Array.isArray(reglas)
+        ? reglas.filter((rule): rule is string => typeof rule === "string").join("\n")
+        : typeof reglas === "string" ? reglas : "",
+      extra,
+      dados_original: dados,
+      alcance_original: alcance,
+    };
+  });
+}
+
+export function formatWeaponDice(dice: WeaponDice) {
+  return `Blanco ${dice.blanco} · Rojo ${dice.rojo} · Negro ${dice.negro}`;
+}
+
+export function getUnitPortraitUrl(card: Card) {
+  if (Object.hasOwn(card.datos, "icono_url")) {
+    return typeof card.datos.icono_url === "string" ? card.datos.icono_url.trim() || null : null;
+  }
+  return card.imagen_url;
+}
+
 export type ArmyEntry = {
   carta_id: string;
   nombre: string;

@@ -6,7 +6,10 @@ import { FallbackIcon } from "@/components/fallback-icon";
 import { SiteShell } from "@/components/site-shell";
 import {
   CATEGORY_LABELS,
+  formatWeaponDice,
+  getUnitPortraitUrl,
   LIST_LIMITS,
+  parseUnitWeapons,
   getUpgradeSlotCounts,
   type ArmyEntry,
   type Card,
@@ -502,6 +505,10 @@ export default function ListsPage() {
                 <button type="button" onClick={addUnit} disabled={!selectedCard || selectedCardRuleMessages.length > 0} className="bg-[#c5a96b] px-5 py-3 text-sm font-semibold uppercase tracking-widest text-[#11110f] disabled:opacity-50">Añadir</button>
                 {selectedCardFaction && <span className="flex items-center gap-2 text-sm text-[#aaa18e]">{armyIcon(selectedCardFaction)}{selectedCardFaction.nombre}</span>}
               </div>
+              {selectedCard?.imagen_url && <div className="mt-4 flex items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3">
+                <Image src={selectedCard.imagen_url} alt={`Imagen de carta de ${selectedCard.nombre}`} width={72} height={96} unoptimized className="h-24 w-[72px] object-contain" />
+                <span className="text-sm text-[#c8bea9]">Vista de carta: {selectedCard.nombre}</span>
+              </div>}
               {selectedCardRuleMessages.map((message, index) => <p key={index} className="mt-3 border border-amber-500/20 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">{message}</p>)}
               <label className="mt-4 flex items-center gap-2 text-xs text-[#aaa18e]"><input type="checkbox" checked={showAllFactions} onChange={(e) => setShowAllFactions(e.target.checked)} />Incluir cartas de ejércitos no aliados (se mostrarán avisos)</label>
               {units.length ? <ul className="mt-5 space-y-3">{units.map((unit, index) => {
@@ -522,8 +529,14 @@ export default function ListsPage() {
                   ? unit.mejoras.filter((upgrade) => !permittedIds.includes(upgrade.carta_id))
                   : [];
                 const unitTotal = unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
+                const portraitUrl = card ? getUnitPortraitUrl(card) : null;
+                const weapons = card ? parseUnitWeapons(card.datos.armas) : [];
+                const attackIncrement = typeof card?.datos.incrementos_ataque === "string" ? card.datos.incrementos_ataque : "";
+                const defenseIncrement = typeof card?.datos.incrementos_defensa === "string" ? card.datos.incrementos_defensa : "";
                 return <li key={`${unit.carta_id}-${index}`} className="border border-[#a58b55]/20 bg-[#11110f] p-4">
-                  <div className="flex flex-wrap items-center gap-3"><FallbackIcon src={card?.imagen_url || `/iconos/categorias/${unit.categoria}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" /><div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
+                  <div className="flex flex-wrap items-center gap-3">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${unit.categoria}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</p></div><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>
+                  {(attackIncrement || defenseIncrement) && <p className="ml-15 mt-2 text-xs text-[#aaa18e]">{attackIncrement && `Ataque: ${attackIncrement}`}{attackIncrement && defenseIncrement ? " · " : ""}{defenseIncrement && `Defensa: ${defenseIncrement}`}</p>}
+                  {weapons.length > 0 && <details className="ml-15 mt-2 text-xs text-[#c8bea9]"><summary className="cursor-pointer text-[#d5b875]">Armas ({weapons.length})</summary><ul className="mt-2 space-y-2">{weapons.map((weapon, weaponIndex) => <li key={`${weapon.nombre}-${weaponIndex}`}><span className="text-[#e5d4ad]">{weapon.nombre || `Arma ${weaponIndex + 1}`}</span> · {weapon.tipo_ataque}{weapon.tipo_ataque === "Ataque a distancia" ? ` (${weapon.alcance_min}-${weapon.alcance_max})` : ""} · {formatWeaponDice(weapon.dados)}{weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}</li>)}</ul></details>}
                   <div className="ml-15 mt-3 flex flex-wrap items-center gap-2" aria-label="Huecos de mejora disponibles">
                     {slotIcons.length ? slotIcons.map((slug, slotIndex) => {
                       const category = UPGRADE_CATEGORIES.find((item) => item.slug === slug);
