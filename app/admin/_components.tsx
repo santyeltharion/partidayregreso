@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { CardImageViewer } from "@/components/card-image-viewer";
 import { DieMarker } from "@/components/die-marker";
 import { FallbackIcon } from "@/components/fallback-icon";
 import {
@@ -900,20 +901,18 @@ export function CardsTab({ supabase }: Props) {
               <h3 className="font-serif text-lg text-[#d5b875]">Imagen de carta</h3>
               <label className="block text-sm text-[#c8bea9]">URL de la carta<input value={form.imagen_url} onChange={(e) => { setImageFile(null); chooseImagePreview(null); setForm({ ...form, imagen_url: e.target.value }); }} className={fieldClass} /></label>
               <label className="block text-sm text-[#c8bea9]">Subir imagen de carta<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
-              {(imagePreviewUrl || form.imagen_url) && <div className="flex min-h-40 items-center justify-center border border-[#a58b55]/25 bg-[#11110f] p-3"><Image src={imagePreviewUrl ?? form.imagen_url} alt="Previsualización rectangular de la carta" width={320} height={180} unoptimized className="max-h-48 max-w-full object-contain" /></div>}
+              {(imagePreviewUrl || form.imagen_url) && <div className="flex justify-center border border-[#a58b55]/25 bg-[#1a1915] p-3"><CardImageViewer frontUrl={imagePreviewUrl ?? form.imagen_url} cardName={form.nombre || "Carta"} cardType={form.tipo_carta} cardData={form.datos} className="h-48 w-auto max-w-full" /></div>}
             </section>
           </> : <>
             <label className="block text-sm text-[#c8bea9]">Imagen URL<input value={form.imagen_url} onChange={(e) => { setImageFile(null); chooseImagePreview(null); setForm({ ...form, imagen_url: e.target.value }); }} className={fieldClass} /></label>
             <label className="block text-sm text-[#c8bea9]">Subir imagen<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
-            {(imagePreviewUrl || form.imagen_url) && <Image src={imagePreviewUrl ?? form.imagen_url} alt="Previsualización de la carta" width={240} height={160} unoptimized className="max-h-40 w-full object-contain bg-[#11110f]" />}
+            {(imagePreviewUrl || form.imagen_url) && <div className="flex justify-center border border-[#a58b55]/25 bg-[#1a1915] p-3"><CardImageViewer frontUrl={imagePreviewUrl ?? form.imagen_url} cardName={form.nombre || "Carta"} cardType={form.tipo_carta} cardData={form.datos} className="h-48 w-auto max-w-full" /></div>}
           </>}
           {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora") && <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
             <h3 className="font-serif text-lg text-[#d5b875]">Parte trasera (opcional)</h3>
             <label className="block text-sm text-[#c8bea9]">URL del reverso<input value={savedBackImageUrl} onChange={(e) => { setBackImageFile(null); chooseBackImagePreview(null); updateDataValue("reverso_url", e.target.value); }} className={fieldClass} /></label>
             <label className="block text-sm text-[#c8bea9]">Subir reverso<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setBackImageFile(file); chooseBackImagePreview(file); }} className={fieldClass} /></label>
-            {(backImagePreviewUrl || savedBackImageUrl) && <div className="relative h-48 w-36 border border-[#a58b55]/30 bg-[#11110f]">
-              <Image src={backImagePreviewUrl ?? savedBackImageUrl} alt="Previsualización de la parte trasera" fill unoptimized className="object-contain p-2" />
-            </div>}
+            {(backImagePreviewUrl || savedBackImageUrl) && <div className="flex justify-center border border-[#a58b55]/25 bg-[#1a1915] p-3"><CardImageViewer frontUrl={backImagePreviewUrl ?? savedBackImageUrl} cardName={`${form.nombre || "Carta"} (reverso)`} cardType={form.tipo_carta} cardData={form.datos} className="h-48 w-auto max-w-full" /></div>}
           </section>}
           <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>
           <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
@@ -1013,9 +1012,11 @@ export function CardsTab({ supabase }: Props) {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl text-[#e5d4ad]">Cartas ({cards.length})</h2><input placeholder="Buscar cartas..." value={query} onChange={(e) => setQuery(e.target.value)} className="border border-[#a58b55]/40 bg-[#11110f] px-3 py-2" /></div>
         <div className="space-y-3">{visibleCards.map((card) => {
           const unitPortrait = card.tipo_carta === "unidad" ? getUnitPortraitUrl(card) : null;
-          return <article key={card.id} className="flex items-center gap-4 border border-[#a58b55]/25 bg-[#1a1915] p-4">
-            {unitPortrait ? <Image src={unitPortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : card.imagen_url ? <Image src={card.imagen_url} alt="" width={56} height={72} unoptimized className="h-[72px] w-14 object-contain bg-[#11110f]" /> : <IconPreview src={factions.find((f) => f.slug === card.faccion)?.icono_url} alt="" color={factions.find((f) => f.slug === card.faccion)?.color_hex} />}
-            {card.tipo_carta === "unidad" && card.imagen_url && unitPortrait !== card.imagen_url && <Image src={card.imagen_url} alt={`Imagen de carta de ${card.nombre}`} width={72} height={96} unoptimized className="h-24 w-[72px] object-cover" />}
+          const separatePortrait = unitPortrait && unitPortrait !== card.imagen_url ? unitPortrait : null;
+          const factionIcon = factions.find((f) => f.slug === card.faccion);
+          return <article key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-4">
+            {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
+            {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
             <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p></div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>

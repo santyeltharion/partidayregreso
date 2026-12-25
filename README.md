@@ -17,6 +17,8 @@ Los campos de `cartas.datos` siguen las estructuras compartidas para cada tipo; 
 
 Las cartas comunes pueden guardar `faccion` como `NULL` y aparecen también al consultar un ejército o crear una lista; las cartas asignadas a una facción conservan su compatibilidad habitual. Las cartas de unidad y mejora pueden guardar `datos.reverso_url` con la URL pública de su reverso. Este campo JSONB es opcional, usa el bucket existente `imagenes-cartas` y no requiere columna ni migración nueva; si falta, la carta se muestra como hasta ahora.
 
+Las imágenes de cartas usan su proporción original con `object-contain`: unidad y carta de batalla con `datos.modo = "batalla"` usan `1063x768`; mejora usa `496x768`; mando, defecto y escaramuza usan `768x1063`. Si una carta de batalla tiene `datos.modo = "ambos"` o no declara modo, se conserva el formato vertical como fallback. La misma proporción se aplica al anverso y al reverso.
+
 Para almacenar las portadas de ejércitos, aplica la migración `supabase/migrations/20261224160000_add_faction_cover.sql` (añade `imagen_portada_url` a `public.facciones`). Los slugs se generan automáticamente al crear un ejército y se conservan al editarlo para no romper las referencias de cartas y listas.
 
 Crea el bucket público `imagenes-cartas` para que las imágenes puedan tener URL pública. Activa RLS en las tablas: lectura pública para el catálogo, los ejércitos y las entradas publicadas; escritura de `facciones`, `cartas`, `entradas_blog` y `storage.objects` reservada a administradores (por ejemplo, con el claim de `app_metadata` `role = 'admin'`). La autenticación visual no sustituye a RLS.

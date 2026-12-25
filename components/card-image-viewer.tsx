@@ -2,22 +2,26 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { getCardImageAspectRatio, type CardType } from "@/lib/game-data";
 
 type Props = {
   frontUrl: string;
   backUrl?: string | null;
   cardName: string;
+  cardType: CardType;
+  cardData: Record<string, unknown>;
   className: string;
   imageClassName?: string;
 };
 
-export function CardImageViewer({ frontUrl, backUrl, cardName, className, imageClassName = "object-contain" }: Props) {
+export function CardImageViewer({ frontUrl, backUrl, cardName, cardType, cardData, className, imageClassName = "object-contain" }: Props) {
   const [showBack, setShowBack] = useState(false);
   const hasBack = Boolean(backUrl?.trim());
   const imageUrl = showBack && hasBack ? backUrl ?? frontUrl : frontUrl;
+  const aspectRatio = getCardImageAspectRatio(cardType, cardData);
 
   return (
-    <div className={`relative ${className}`}>
+    <div className={`relative ${aspectRatio} ${className}`}>
       <Image
         src={imageUrl}
         alt={`${cardName} — ${showBack ? "reverso" : "anverso"}`}

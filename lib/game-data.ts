@@ -219,6 +219,13 @@ export const CARD_TYPE_LABELS: Record<CardType, string> = {
   defecto: "Defecto",
 };
 
+export function getCardImageAspectRatio(cardType: CardType, data: Record<string, unknown> = {}) {
+  if (cardType === "unidad") return "aspect-[1063/768]";
+  if (cardType === "mejora") return "aspect-[496/768]";
+  if (cardType === "batalla_escaramuza" && data.modo === "batalla") return "aspect-[1063/768]";
+  return "aspect-[768/1063]";
+}
+
 export const CATEGORY_LABELS: Record<Category, string> = {
   comandante: "Comandante",
   basica: "Básica",
