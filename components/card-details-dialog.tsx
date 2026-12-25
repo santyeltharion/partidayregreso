@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardEscortList } from "@/components/card-escort-list";
+import { FallbackIcon } from "@/components/fallback-icon";
 import { KeywordChips } from "@/components/keyword-chips";
+import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
-import { getLegacyCardBackText, hasCardBack, parseUnitWeapons, type Card } from "@/lib/game-data";
+import { getCardIconUrl, getLegacyCardBackText, hasCardBack, parseUnitWeapons, type Card } from "@/lib/game-data";
 import { SPECIAL_RULES } from "@/lib/special-rules";
 
 export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | null; cards?: Card[]; onClose: () => void }) {
@@ -28,14 +30,18 @@ export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | 
     ? card.datos.reglas_especiales_reverso.filter((value): value is string => typeof value === "string")
     : [];
   const legacyBackText = getLegacyCardBackText(card.datos);
+  const improvementIconUrl = card.tipo_carta === "mejora" ? getCardIconUrl(card) : null;
 
   return (
     <div role="presentation" onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
       <section role="dialog" aria-modal="true" aria-labelledby={`card-detail-${card.id}`} onClick={(event) => event.stopPropagation()} className="max-h-[90vh] w-full max-w-4xl overflow-y-auto border border-[#a58b55]/50 bg-[#1a1915] p-5 shadow-2xl sm:p-7">
         <div className="flex items-start justify-between gap-4">
-          <div>
+          <div className="flex items-center gap-3">
+            {improvementIconUrl && <FallbackIcon src={improvementIconUrl} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
+            <div>
             <p className="text-xs uppercase tracking-[0.2em] text-[#a58b55]">{card.tipo_carta.replaceAll("_", " ")}</p>
             <h2 id={`card-detail-${card.id}`} className="mt-1 font-serif text-2xl text-[#e5d4ad]">{card.nombre}</h2>
+            </div>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar carta" className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Cerrar</button>
         </div>
@@ -71,6 +77,14 @@ export function CardDetailsDialog({ card, cards = [], onClose }: { card: Card | 
               {card.tipo_carta === "unidad" && card.datos.solitario === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Solitario</p>}
               {card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
               <CardEscortList values={card.datos.sequito} cards={cards} />
+              {card.tipo_carta === "mejora" && <>
+                <UpgradeSlotSummary data={card.datos} />
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {card.datos.aliados_conveniencia === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Aliados de conveniencia</span>}
+                  {card.datos.es_comandante_campo === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Comandante de campo</span>}
+                </div>
+                <CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" />
+              </>}
               <KeywordChips values={card.datos.palabras_clave} />
             </>}
           </div>

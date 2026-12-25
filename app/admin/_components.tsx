@@ -4,6 +4,8 @@ import Image from "next/image";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardImageViewer } from "@/components/card-image-viewer";
+import { CardEscortList } from "@/components/card-escort-list";
+import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import { DieMarker } from "@/components/die-marker";
 import { FallbackIcon } from "@/components/fallback-icon";
 import { KeywordChips } from "@/components/keyword-chips";
@@ -17,6 +19,9 @@ import {
   type Army,
   type ListContent,
   type UnitWeapon,
+  getCardIconUrl,
+  getUpgradeCategorySlug,
+  getUpgradeSlotChanges,
   getUpgradeSlotCounts,
   getDefenseDieColor,
   getUnitPortraitUrl,
@@ -179,8 +184,29 @@ function IconPreview({ src, alt, color }: { src?: string | null; alt: string; co
   );
 }
 
+function CardIconEditor({ label, value, previewUrl, fallbackUrl, onUrlChange, onFileChange }: {
+  label: string;
+  value: string;
+  previewUrl: string | null;
+  fallbackUrl?: string | null;
+  onUrlChange: (value: string) => void;
+  onFileChange: (file: File | null) => void;
+}) {
+  return (
+    <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
+      <h3 className="font-serif text-lg text-[#d5b875]">{label}</h3>
+      <label className="block text-sm text-[#c8bea9]">URL del icono circular<input value={value} onChange={(event) => onUrlChange(event.target.value)} className={fieldClass} /></label>
+      <label className="block text-sm text-[#c8bea9]">Subir icono circular<input type="file" accept="image/*" onChange={(event) => onFileChange(event.target.files?.[0] ?? null)} className={fieldClass} /></label>
+      <div className="flex items-center gap-3">
+        <FallbackIcon src={previewUrl ?? (value || fallbackUrl)} fallback={label.slice(0, 1)} className="h-28 w-28" />
+        <span className="text-xs text-[#817967]">Previsualización circular</span>
+      </div>
+    </section>
+  );
+}
+
 function findUpgradeCategory(value: string) {
-  const slug = slugify(value);
+  const slug = getUpgradeCategorySlug(value);
   return UPGRADE_CATEGORIES.find((category) => category.slug === value || category.slug === slug);
 }
 
@@ -322,7 +348,7 @@ function SearchableCardDropdown({ label, value, cards, onChange, placeholder }: 
     <div ref={dropdownRef} className="relative text-sm text-[#c8bea9]">
       <span>{label}</span>
       <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex w-full items-center gap-3 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
-        {value ? <FallbackIcon src={selectedCard?.imagen_url ?? undefined} fallback={(selectedCard?.nombre ?? "…").slice(0, 1)} className="h-9 w-9" /> : <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#4a1212] p-1" />}
+        {value ? <FallbackIcon src={selectedCard ? getCardIconUrl(selectedCard) ?? selectedCard.imagen_url : undefined} fallback={(selectedCard?.nombre ?? "…").slice(0, 1)} className="h-9 w-9" /> : <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#4a1212] p-1" />}
         <span className="min-w-0 flex-1 truncate">{selectedCard?.nombre ?? (unknownValue ? `Referencia no encontrada: ${value}` : placeholder)}</span>
         <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
       </button>
@@ -333,7 +359,7 @@ function SearchableCardDropdown({ label, value, cards, onChange, placeholder }: 
           <li><button type="button" onClick={() => choose("")} className="w-full px-3 py-2 text-left text-[#aaa18e] hover:bg-[#29261f]">{placeholder}</button></li>
           {unknownValue && <li><button type="button" onClick={() => choose(value)} className="w-full px-3 py-2 text-left text-amber-200 hover:bg-[#29261f]">Mantener referencia no encontrada</button></li>}
           {filteredCards.map((card) => <li key={card.id}><button type="button" aria-pressed={card.id === value} onClick={() => choose(card.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#29261f]">
-            <FallbackIcon src={card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
+            <FallbackIcon src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
             <span className="min-w-0 flex-1 truncate">{card.nombre}</span>
             <span className="text-xs text-[#817967]">{CARD_TYPE_LABELS[card.tipo_carta]}</span>
           </button></li>)}
@@ -403,7 +429,7 @@ function SearchableCardMultiSelect({
       {description && <p className="mt-1 text-xs text-[#817967]">{description}</p>}
       <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex min-h-12 w-full items-center gap-2 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
         <span className="flex items-center -space-x-2">
-          {selectedCards.slice(0, 3).map((card) => <FallbackIcon key={card.id} src={card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-8 w-8" />)}
+          {selectedCards.slice(0, 3).map((card) => <FallbackIcon key={card.id} src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-8 w-8" />)}
           {missingIds.length > 0 && <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#1a1915] text-xs">?</span>}
         </span>
         <span className="min-w-0 flex-1 truncate">{selectedIds.length ? `${selectedIds.length} carta(s) seleccionada(s)` : emptyLabel}</span>
@@ -417,7 +443,7 @@ function SearchableCardMultiSelect({
           {filteredCards.map((card) => {
             const selected = selectedIds.includes(card.id);
             return <li key={card.id}><button type="button" aria-pressed={selected} onClick={() => toggle(card.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#29261f]">
-              <FallbackIcon src={card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
+              <FallbackIcon src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
               <span className="min-w-0 flex-1 truncate">{card.nombre}</span>
               <span className="text-xs text-[#817967]">{CARD_TYPE_LABELS[card.tipo_carta]}</span>
               <span aria-hidden className={`flex h-5 w-5 items-center justify-center border ${selected ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/40"}`}>{selected ? "✓" : ""}</span>
@@ -740,12 +766,9 @@ const cardDataFields: Record<CardType, DataField[]> = {
   ],
   mejora: [
     { key: "tipo_mejora", label: "Tipo de mejora", kind: "text" },
-    { key: "restricciones", label: "Restricciones", kind: "textarea" },
     { key: "puede_agotar", label: "Puede agotar", kind: "boolean" },
     { key: "tiene_ciclo", label: "Tiene ciclo", kind: "boolean" },
-    { key: "es_heroe", label: "Es héroe", kind: "boolean" },
     { key: "heridas_extra", label: "Heridas extra", kind: "number", optional: true },
-    { key: "otorga_ranuras", label: "Ranuras otorgadas (una por línea)", kind: "list", optional: true },
   ],
   mando: [
     { key: "prioridad", label: "Prioridad", kind: "select", options: ["1", "2", "3", "4"] },
@@ -784,6 +807,14 @@ function emptyCardData(type: CardType) {
     data.solitario = false;
     data.mejoras_permitidas = [];
   }
+  if (type === "mejora") {
+    data.cambios_ranuras = {};
+    data.aliados_conveniencia = false;
+    data.incompatible_con = [];
+    data.es_comandante_campo = false;
+    data.sequito = [];
+    data.icono_url = "";
+  }
   return data;
 }
 
@@ -820,8 +851,9 @@ export function CardsTab({ supabase }: Props) {
   const [form, setForm] = useState<CardForm>(emptyCard);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [unitIconFile, setUnitIconFile] = useState<File | null>(null);
+  const [cardIconFile, setCardIconFile] = useState<File | null>(null);
   const [backImageFile, setBackImageFile] = useState<File | null>(null);
+  const [upgradeSlotDrafts, setUpgradeSlotDrafts] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -830,7 +862,7 @@ export function CardsTab({ supabase }: Props) {
   const [cardsLoaded, setCardsLoaded] = useState(false);
   const linkedEditId = useRef<string | null>(null);
   const { url: imagePreviewUrl, choose: chooseImagePreview } = useObjectUrl();
-  const { url: unitIconPreviewUrl, choose: chooseUnitIconPreview } = useObjectUrl();
+  const { url: cardIconPreviewUrl, choose: chooseCardIconPreview } = useObjectUrl();
   const { url: backImagePreviewUrl, choose: chooseBackImagePreview } = useObjectUrl();
 
   const load = useCallback(async () => {
@@ -868,6 +900,10 @@ export function CardsTab({ supabase }: Props) {
       datos.tipo_dado_defensa = getDefenseDieColor(datos.tipo_dado_defensa);
       if (typeof datos.tipo_unidad !== "string" || !datos.tipo_unidad.trim()) datos.tipo_unidad = "Infantería";
     }
+    if (type === "mejora") {
+      datos.icono_url = typeof card.datos.icono_url === "string" ? card.datos.icono_url : "";
+      datos.cambios_ranuras = getUpgradeSlotChanges(card.datos);
+    }
     if (type === "unidad" || type === "mejora") datos.tiene_reverso = hasCardBack(card.datos);
     if (type === "mejora" && typeof datos.tipo_mejora === "string") {
       datos.tipo_mejora = findUpgradeCategory(datos.tipo_mejora)?.slug ?? datos.tipo_mejora;
@@ -876,14 +912,15 @@ export function CardsTab({ supabase }: Props) {
     setForm({ nombre: card.nombre, es_unica: card.es_unica, tipo_carta: type, faccion: card.faccion ?? "", puntos: card.puntos, imagen_url: card.imagen_url ?? "", reglas_texto: card.reglas_texto ?? "", datos });
     setDrafts(Object.fromEntries(cardDataFields[type].map((field) => [field.key, dataText(field, card.datos?.[field.key])])));
     setImageFile(null);
-    setUnitIconFile(null);
+    setCardIconFile(null);
     setBackImageFile(null);
+    setUpgradeSlotDrafts({});
     chooseImagePreview(null);
-    chooseUnitIconPreview(null);
+    chooseCardIconPreview(null);
     chooseBackImagePreview(null);
     setError("");
     setSuccess("");
-  }, [chooseBackImagePreview, chooseImagePreview, chooseUnitIconPreview]);
+  }, [chooseBackImagePreview, chooseCardIconPreview, chooseImagePreview]);
 
   useEffect(() => {
     if (!cardsLoaded) return;
@@ -904,6 +941,10 @@ export function CardsTab({ supabase }: Props) {
   const unitCards = useMemo(() => cards.filter((card) => card.tipo_carta === "unidad" && card.id !== editingId), [cards, editingId]);
   const conflictCards = useMemo(() => cards.filter((card) => card.id !== editingId), [cards, editingId]);
   const upgradeCards = useMemo(() => cards.filter((card) => card.tipo_carta === "mejora"), [cards]);
+  const improvementRelationCards = useMemo(
+    () => cards.filter((card) => (card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && card.id !== editingId),
+    [cards, editingId],
+  );
   const permittedUpgradeIds = Array.isArray(form.datos.mejoras_permitidas)
     ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
     : [];
@@ -919,27 +960,42 @@ export function CardsTab({ supabase }: Props) {
   const reverseSpecialRuleIds = Array.isArray(form.datos.reglas_especiales_reverso)
     ? form.datos.reglas_especiales_reverso.filter((value): value is string => typeof value === "string")
     : [];
+  const incompatibleCardIds = Array.isArray(form.datos.incompatible_con)
+    ? [...new Set(form.datos.incompatible_con.filter((value): value is string => typeof value === "string"))]
+    : [];
+  const upgradeSlotChanges = getUpgradeSlotChanges(form.datos);
+  const upgradeSlotCategories = [
+    ...UPGRADE_CATEGORIES,
+    ...Object.keys(upgradeSlotChanges)
+      .filter((slug) => !UPGRADE_CATEGORIES.some((category) => category.slug === slug))
+      .map((slug) => ({ slug, label: slug.replaceAll("-", " ") })),
+  ];
   const keywordValues = normalizeKeywordValues(form.datos.palabras_clave);
-  const savedUnitIconUrl = typeof form.datos.icono_url === "string" ? form.datos.icono_url : "";
+  const savedCardIconUrl = typeof form.datos.icono_url === "string" ? form.datos.icono_url : "";
   const savedBackImageUrl = typeof form.datos.reverso_url === "string" ? form.datos.reverso_url : "";
+  const improvementType = typeof form.datos.tipo_mejora === "string" ? form.datos.tipo_mejora : "";
+  const improvementTypeCategory = findUpgradeCategory(improvementType);
+  const defaultImprovementIconUrl = improvementTypeCategory ? `/iconos/mejoras/${improvementTypeCategory.slug}.png` : null;
 
   function reset() {
     setEditingId(null);
     setForm(emptyCard);
     setDrafts({});
     setImageFile(null);
-    setUnitIconFile(null);
+    setCardIconFile(null);
     setBackImageFile(null);
+    setUpgradeSlotDrafts({});
     chooseImagePreview(null);
-    chooseUnitIconPreview(null);
+    chooseCardIconPreview(null);
     chooseBackImagePreview(null);
   }
 
   function changeType(type: CardType) {
     setForm({ ...form, tipo_carta: type, datos: emptyCardData(type) });
     setDrafts({});
-    setUnitIconFile(null);
-    chooseUnitIconPreview(null);
+    setUpgradeSlotDrafts({});
+    setCardIconFile(null);
+    chooseCardIconPreview(null);
     setBackImageFile(null);
     chooseBackImagePreview(null);
   }
@@ -974,6 +1030,30 @@ export function CardsTab({ supabase }: Props) {
     setForm({ ...form, datos: { ...form.datos, mejoras_slots: counts, ranuras_mejora: legacySlots } });
   }
 
+  function updateUpgradeSlotChange(slug: string, value: number) {
+    setForm((current) => {
+      const changes = getUpgradeSlotChanges(current.datos);
+      if (value === 0) delete changes[slug];
+      else changes[slug] = Number.isFinite(value) ? Math.trunc(value) : 0;
+      return { ...current, datos: { ...current.datos, cambios_ranuras: changes } };
+    });
+  }
+
+  function updateUpgradeSlotDraft(slug: string, value: string) {
+    if (!/^-?\d*$/.test(value)) return;
+    setUpgradeSlotDrafts((current) => ({ ...current, [slug]: value }));
+    if (value !== "-") updateUpgradeSlotChange(slug, Number(value) || 0);
+  }
+
+  function commitUpgradeSlotDraft(slug: string) {
+    if (upgradeSlotDrafts[slug] === "-") updateUpgradeSlotChange(slug, 0);
+    setUpgradeSlotDrafts((current) => {
+      const next = { ...current };
+      delete next[slug];
+      return next;
+    });
+  }
+
   function parseData() {
     const parsed: Record<string, unknown> = { ...form.datos };
     if (form.tipo_carta === "unidad") {
@@ -998,6 +1078,18 @@ export function CardsTab({ supabase }: Props) {
       if (Array.isArray(form.datos.reglas_especiales)) {
         parsed.reglas_especiales = [...new Set(specialRuleIds)];
       }
+    }
+    if (form.tipo_carta === "mejora") {
+      const slotChanges = getUpgradeSlotChanges(form.datos);
+      parsed.icono_url = typeof form.datos.icono_url === "string" && form.datos.icono_url.trim() ? form.datos.icono_url.trim() : null;
+      parsed.cambios_ranuras = slotChanges;
+      parsed.otorga_ranuras = Object.entries(slotChanges).flatMap(([slug, count]) =>
+        Array.from({ length: Math.max(0, count) }, () => slug),
+      );
+      parsed.aliados_conveniencia = form.datos.aliados_conveniencia === true;
+      parsed.incompatible_con = incompatibleCardIds;
+      parsed.es_comandante_campo = form.datos.es_comandante_campo === true;
+      parsed.sequito = entourageIds;
     }
     if (form.tipo_carta === "unidad" || form.tipo_carta === "mejora") {
       if (form.datos.tiene_reverso === true) {
@@ -1065,8 +1157,8 @@ export function CardsTab({ supabase }: Props) {
           datos.reverso_url = reverso_url;
         }
       }
-      if (form.tipo_carta === "unidad" && unitIconFile) {
-        const iconUrl = await uploadImage(supabase, unitIconFile, "cartas/iconos");
+      if ((form.tipo_carta === "unidad" || form.tipo_carta === "mejora") && cardIconFile) {
+        const iconUrl = await uploadImage(supabase, cardIconFile, "cartas/iconos");
         const iconPath = new URL(iconUrl).pathname.split(`/${bucketName}/`)[1];
         if (iconPath) uploadedPaths.push(decodeURIComponent(iconPath));
         datos.icono_url = iconUrl;
@@ -1135,13 +1227,15 @@ export function CardsTab({ supabase }: Props) {
             })()}
           </div>
           <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>
+          {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora") && <CardIconEditor
+            label={form.tipo_carta === "unidad" ? "Icono de unidad" : "Icono de mejora"}
+            value={savedCardIconUrl}
+            previewUrl={cardIconPreviewUrl}
+            fallbackUrl={form.tipo_carta === "mejora" ? defaultImprovementIconUrl : null}
+            onUrlChange={(url) => { setCardIconFile(null); chooseCardIconPreview(null); updateDataValue("icono_url", url); }}
+            onFileChange={(file) => { setCardIconFile(file); chooseCardIconPreview(file); }}
+          />}
           {form.tipo_carta === "unidad" ? <>
-            <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
-              <h3 className="font-serif text-lg text-[#d5b875]">Icono de unidad</h3>
-              <label className="block text-sm text-[#c8bea9]">URL del retrato<input value={String(form.datos.icono_url ?? "")} onChange={(e) => { setUnitIconFile(null); chooseUnitIconPreview(null); updateDataValue("icono_url", e.target.value); }} className={fieldClass} /></label>
-              <label className="block text-sm text-[#c8bea9]">Subir retrato<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setUnitIconFile(file); chooseUnitIconPreview(file); }} className={fieldClass} /></label>
-              {(unitIconPreviewUrl || savedUnitIconUrl) && <div className="flex items-center gap-3"><Image src={unitIconPreviewUrl ?? savedUnitIconUrl} alt="Previsualización circular del icono de unidad" width={112} height={112} unoptimized className="h-28 w-28 rounded-full border border-[#a58b55]/50 object-cover" /><span className="text-xs text-[#817967]">Vista circular en las filas de listas</span></div>}
-            </section>
             <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
               <h3 className="font-serif text-lg text-[#d5b875]">Imagen de carta</h3>
               <label className="block text-sm text-[#c8bea9]">URL de la carta<input value={form.imagen_url} onChange={(e) => { setImageFile(null); chooseImagePreview(null); setForm({ ...form, imagen_url: e.target.value }); }} className={fieldClass} /></label>
@@ -1232,6 +1326,52 @@ export function CardsTab({ supabase }: Props) {
               return <label key={slug} className="flex items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3 text-sm text-[#c8bea9]"><FallbackIcon src={`/iconos/mejoras/${slug}.png`} fallback={label.slice(0, 1)} className="h-10 w-10" /><span className="min-w-0 flex-1">{label}</span><input type="number" min="0" step="1" value={count} aria-label={`Huecos de mejora: ${label}`} onChange={(e) => updateUpgradeSlots(slug, Number(e.target.value) || 0)} className="w-16 border border-[#a58b55]/40 bg-[#1a1915] px-2 py-2 text-center" /></label>;
               })}</div></section>
             </>}
+            {form.tipo_carta === "mejora" && <>
+              <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
+                <h3 className="font-serif text-lg text-[#d5b875]">Reglas de mejora</h3>
+                <label className="flex items-center justify-between gap-3 border border-[#a58b55]/20 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
+                  <span>Aliados de conveniencia</span>
+                  <input type="checkbox" checked={form.datos.aliados_conveniencia === true} onChange={(event) => updateDataValue("aliados_conveniencia", event.target.checked)} />
+                </label>
+                <label className="flex items-center justify-between gap-3 border border-[#a58b55]/20 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
+                  <span>Comandante de campo</span>
+                  <input type="checkbox" checked={form.datos.es_comandante_campo === true} onChange={(event) => updateDataValue("es_comandante_campo", event.target.checked)} />
+                </label>
+                <SearchableCardMultiSelect
+                  cards={improvementRelationCards}
+                  selectedIds={incompatibleCardIds}
+                  onChange={(values) => updateDataValue("incompatible_con", values)}
+                  label="Incompatible con"
+                  description="Selecciona las unidades o mejoras incompatibles con esta mejora."
+                  searchPlaceholder="Buscar unidades y mejoras..."
+                  emptyLabel="Sin incompatibilidades"
+                  clearLabel="Quitar todas las incompatibilidades"
+                />
+                <SearchableCardMultiSelect
+                  cards={entourageCards}
+                  selectedIds={entourageIds}
+                  onChange={(values) => updateDataValue("sequito", values)}
+                  label="Séquito"
+                  description="Selecciona las cartas de unidad o mejora que forman parte de este séquito."
+                  searchPlaceholder="Buscar unidades y mejoras..."
+                  emptyLabel="Sin cartas seleccionadas"
+                  clearLabel="Quitar todas las cartas del séquito"
+                />
+              </section>
+              <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
+                <div>
+                  <h3 className="font-serif text-lg text-[#d5b875]">Ranuras que añade o quita</h3>
+                  <p className="text-xs text-[#817967]">Usa valores positivos para añadir ranuras y negativos para quitarlas.</p>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {upgradeSlotCategories.map(({ slug, label }) => <label key={slug} className="flex items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-2 text-sm text-[#c8bea9]">
+                    <FallbackIcon src={`/iconos/mejoras/${slug}.png`} fallback={label.slice(0, 1)} className="h-10 w-10" />
+                    <span className="min-w-0 flex-1">{label}</span>
+                    <input type="text" inputMode="numeric" pattern="-?[0-9]*" value={upgradeSlotDrafts[slug] ?? String(upgradeSlotChanges[slug] ?? 0)} aria-label={`Cambio de ranuras: ${label}`} onChange={(event) => updateUpgradeSlotDraft(slug, event.target.value)} onBlur={() => commitUpgradeSlotDraft(slug)} className="w-16 border border-[#a58b55]/40 bg-[#1a1915] px-2 py-2 text-center" />
+                  </label>)}
+                </div>
+              </section>
+            </>}
           </fieldset>
           <div className="flex gap-3"><button disabled={busy} className={buttonClass}>{busy ? "Guardando..." : editingId ? "Guardar cambios" : "Crear carta"}</button>{editingId && <button type="button" onClick={reset} className="border border-[#a58b55]/50 px-4">Cancelar</button>}</div>
         </form>
@@ -1242,11 +1382,13 @@ export function CardsTab({ supabase }: Props) {
         <div className="space-y-3">{visibleCards.map((card) => {
           const unitPortrait = card.tipo_carta === "unidad" ? getUnitPortraitUrl(card) : null;
           const separatePortrait = unitPortrait && unitPortrait !== card.imagen_url ? unitPortrait : null;
+          const improvementIcon = card.tipo_carta === "mejora" ? getCardIconUrl(card) : null;
           const factionIcon = factions.find((f) => f.slug === card.faccion);
           return <article key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-4">
-            {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
+            {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !improvementIcon && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
+            {improvementIcon && <FallbackIcon src={improvementIcon} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
-            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p><KeywordChips values={card.datos.palabras_clave} className="mt-2" /></div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"} · {card.puntos} pt</p><KeywordChips values={card.datos.palabras_clave} className="mt-2" />{card.tipo_carta === "mejora" && <><UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>
         <Status error={error} success={success} />

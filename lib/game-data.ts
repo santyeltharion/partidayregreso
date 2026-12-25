@@ -26,32 +26,32 @@ export const CATEGORY_ICON_SLUGS: Record<Category, string> = {
 };
 
 export const UPGRADE_CATEGORIES = [
-  { slug: "anillo", label: "Anillo" },
   { slug: "arma", label: "Arma" },
   { slug: "armadura", label: "Armadura" },
-  { slug: "dotacion", label: "Dotación" },
-  { slug: "dragon", label: "Dragón" },
+  { slug: "musica", label: "Música" },
   { slug: "estandarte", label: "Estandarte" },
-  { slug: "fauna-y-flora", label: "Fauna y Flora" },
   { slug: "heroe", label: "Héroe" },
+  { slug: "montura", label: "Montura" },
+  { slug: "anillo", label: "Anillo" },
+  { slug: "palantir", label: "Palantir" },
+  { slug: "fauna-y-flora", label: "Flora o fauna" },
+  { slug: "objeto", label: "Objeto" },
+  { slug: "regalo-elfico", label: "Regalo Élfico" },
+  { slug: "dotacion", label: "Dotación" },
+  { slug: "municion", label: "Munición" },
+  { slug: "tripulacion", label: "Tripulación" },
+  { slug: "mumak", label: "Mûmak" },
+  { slug: "dragon", label: "Dragón" },
+  { slug: "hogar-enano", label: "Hogar enano" },
+  { slug: "numenor", label: "Númenor" },
+  { slug: "tribu-orca", label: "Tribu Orca" },
+  { slug: "espectro", label: "Sombras de Guerra" },
   { slug: "hechizo-de-consternacion", label: "Hechizo de Consternación" },
   { slug: "hechizo-de-destruccion", label: "Hechizo de Destrucción" },
   { slug: "hechizo-de-hielo", label: "Hechizo de Hielo" },
   { slug: "hechizo-de-luz", label: "Hechizo de Luz" },
   { slug: "hechizo-de-naturaleza", label: "Hechizo de Naturaleza" },
   { slug: "hechizo-de-oscuridad", label: "Hechizo de Oscuridad" },
-  { slug: "montura", label: "Montura" },
-  { slug: "mumak", label: "Mumak" },
-  { slug: "municion", label: "Munición" },
-  { slug: "musica", label: "Música" },
-  { slug: "numenor", label: "Númenor" },
-  { slug: "objeto", label: "Objeto" },
-  { slug: "palantir", label: "Palantir" },
-  { slug: "regalo-elfico", label: "Regalo Élfico" },
-  { slug: "tripulacion", label: "Tripulación" },
-  { slug: "espectro", label: "Espectro" },
-  { slug: "hogar-enano", label: "Hogar Enano" },
-  { slug: "tribu-orca", label: "Tribu Orca" },
 ] as const;
 
 export type Army = {
@@ -125,6 +125,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function numberValue(value: unknown) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : 0;
+}
+
+export function getUpgradeCategorySlug(value: string) {
+  const slug = slugify(value);
+  return UPGRADE_CATEGORIES.find((category) => category.slug === slug || slugify(category.label) === slug)?.slug ?? slug;
 }
 
 function parseWeaponDice(value: unknown): WeaponDice {
@@ -208,6 +213,17 @@ export function getUnitPortraitUrl(card: Card) {
   return card.imagen_url;
 }
 
+export function getCardIconUrl(card: Card) {
+  if (card.tipo_carta === "unidad") return getUnitPortraitUrl(card);
+  if (card.tipo_carta !== "mejora") return null;
+
+  const savedIcon = card.datos.icono_url;
+  if (typeof savedIcon === "string" && savedIcon.trim()) return savedIcon.trim();
+  const upgradeType = typeof card.datos.tipo_mejora === "string" ? getUpgradeCategorySlug(card.datos.tipo_mejora) : "";
+  const category = UPGRADE_CATEGORIES.find((item) => item.slug === upgradeType);
+  return category ? `/iconos/mejoras/${category.slug}.png` : null;
+}
+
 export type ArmyEntry = {
   carta_id: string;
   nombre: string;
@@ -257,7 +273,7 @@ export function getUpgradeSlotCounts(data: Record<string, unknown>) {
   const savedCounts = data.mejoras_slots;
   if (typeof savedCounts === "object" && savedCounts !== null && !Array.isArray(savedCounts)) {
     for (const [rawSlug, value] of Object.entries(savedCounts)) {
-      const slug = slugify(rawSlug);
+      const slug = getUpgradeCategorySlug(rawSlug);
       const count = typeof value === "number" ? value : Number(value);
       if (slug && Number.isFinite(count) && count >= 0) {
         counts[slug] = Math.floor(count);
@@ -271,11 +287,43 @@ export function getUpgradeSlotCounts(data: Record<string, unknown>) {
   if (Array.isArray(legacySlots)) {
     for (const value of legacySlots) {
       if (typeof value !== "string") continue;
-      const slug = slugify(value);
+      const slug = getUpgradeCategorySlug(value);
       if (slug) counts[slug] = (counts[slug] ?? 0) + 1;
     }
   }
   return counts;
+}
+
+function parseUpgradeSlotMap(value: unknown) {
+  const changes: Record<string, number> = {};
+  if (!isRecord(value)) return changes;
+  for (const [rawSlug, rawCount] of Object.entries(value)) {
+    const slug = getUpgradeCategorySlug(rawSlug);
+    const count = typeof rawCount === "number" ? rawCount : Number(rawCount);
+    if (slug && Number.isFinite(count)) {
+      const integerCount = Math.trunc(count);
+      if (integerCount !== 0) changes[slug] = integerCount;
+    }
+  }
+  return changes;
+}
+
+export function getUpgradeSlotChanges(data: Record<string, unknown>) {
+  if (Object.hasOwn(data, "cambios_ranuras")) {
+    return parseUpgradeSlotMap(data.cambios_ranuras);
+  }
+  if (isRecord(data.otorga_ranuras)) return parseUpgradeSlotMap(data.otorga_ranuras);
+
+  const legacyValues = Array.isArray(data.otorga_ranuras)
+    ? data.otorga_ranuras
+    : typeof data.otorga_ranuras === "string" ? data.otorga_ranuras.split(/\r?\n/) : [];
+  const changes: Record<string, number> = {};
+  for (const value of legacyValues) {
+    if (typeof value !== "string") continue;
+    const slug = getUpgradeCategorySlug(value);
+    if (slug) changes[slug] = (changes[slug] ?? 0) + 1;
+  }
+  return changes;
 }
 
 export const LIST_LIMITS: Record<

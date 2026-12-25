@@ -13,6 +13,8 @@ import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import {
   CATEGORY_LABELS,
   CATEGORY_ICON_SLUGS,
+  getCardIconUrl,
+  getUpgradeCategorySlug,
   getDefenseDieColor,
   getUnitPortraitUrl,
   LIST_LIMITS,
@@ -28,6 +30,7 @@ import {
   UPGRADE_CATEGORIES,
 } from "@/lib/game-data";
 import { getCardsPermissionHint, getSupabaseClient } from "@/lib/supabase";
+import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 
 type Mode = "escaramuza" | "batalla";
 type ArmyRow = { id: string; nombre: string; modo: string; faccion: string; limite_puntos: number; contenido: ListContent; created_at: string };
@@ -82,6 +85,12 @@ function getPermittedUpgradeIds(card: Card) {
   return Array.isArray(card.datos.mejoras_permitidas)
     ? card.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
     : [];
+}
+
+function getCardReferenceIds(value: unknown) {
+  return (Array.isArray(value) ? value : typeof value === "string" ? [value] : [])
+    .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+    .map((item) => item.trim());
 }
 
 export default function ListsPage() {
@@ -268,7 +277,21 @@ export default function ListsPage() {
       setNotice(`«${upgrade.nombre}» es incompatible con «${conflictingUnit.nombre}».`);
       return;
     }
-    const upgradeSlug = slugify(upgradeType);
+    const upgradeIncompatibilities = getCardReferenceIds(upgrade.datos.incompatible_con);
+    if (upgradeIncompatibilities.includes(unitCard.id) || getCardReferenceIds(unitCard.datos.incompatible_con).includes(upgrade.id)) {
+      setNotice(`«${upgrade.nombre}» es incompatible con «${unitCard.nombre}».`);
+      return;
+    }
+    const incompatibleUpgrade = unit.mejoras.find((equipped) => {
+      const equippedCard = cards.find((item) => item.id === equipped.carta_id);
+      return upgradeIncompatibilities.includes(equipped.carta_id) ||
+        Boolean(equippedCard && getCardReferenceIds(equippedCard.datos.incompatible_con).includes(upgrade.id));
+    });
+    if (incompatibleUpgrade) {
+      setNotice(`«${upgrade.nombre}» es incompatible con «${incompatibleUpgrade.nombre}».`);
+      return;
+    }
+    const upgradeSlug = getUpgradeCategorySlug(upgradeType);
     const slots = getUpgradeSlotCounts(unitCard.datos);
     const slotsForType = slots[upgradeSlug] ?? 0;
     const usedSlotsForType = unit.mejoras.filter((item) => slugify(item.tipo_mejora) === upgradeSlug).length;
@@ -531,8 +554,8 @@ export default function ListsPage() {
                   if (typeof upgrade.datos.tipo_mejora !== "string") return false;
                   const permittedIds = card ? getPermittedUpgradeIds(card) : [];
                   if (permittedIds.length && !permittedIds.includes(upgrade.id)) return false;
-                  const slug = slugify(upgrade.datos.tipo_mejora);
-                  const used = unit.mejoras.filter((chosen) => slugify(chosen.tipo_mejora) === slug).length;
+                  const slug = getUpgradeCategorySlug(upgrade.datos.tipo_mejora);
+                  const used = unit.mejoras.filter((chosen) => getUpgradeCategorySlug(chosen.tipo_mejora) === slug).length;
                   return (slots[slug] ?? 0) > used && !unit.mejoras.some((chosen) => chosen.carta_id === upgrade.id);
                 });
                 const permittedIds = card ? getPermittedUpgradeIds(card) : [];
@@ -561,10 +584,39 @@ export default function ListsPage() {
                       return <FallbackIcon key={`${slug}-${slotIndex}`} src={`/iconos/mejoras/${slug}.png`} fallback={(category?.label ?? slug).slice(0, 1)} className="h-8 w-8" />;
                     }) : <span className="text-xs text-[#817967]">Sin huecos de mejora</span>}
                   </div>
-                  {unit.mejoras.map((upgrade) => <div key={upgrade.carta_id} className="ml-10 mt-2 flex items-center gap-3 text-sm text-[#c8bea9]"><span className="flex-1">↳ {upgrade.nombre} ({upgrade.tipo_mejora}, {upgrade.puntos} pt)</span><button type="button" onClick={() => removeUpgrade(index, upgrade.carta_id)} className="text-red-300">Quitar</button></div>)}
+                  {unit.mejoras.map((upgrade) => {
+                    const upgradeCard = cards.find((item) => item.id === upgrade.carta_id);
+                    const iconUrl = upgradeCard ? getCardIconUrl(upgradeCard) : `/iconos/mejoras/${getUpgradeCategorySlug(upgrade.tipo_mejora)}.png`;
+                    return <div key={upgrade.carta_id} className="ml-10 mt-2 flex items-start gap-3 text-sm text-[#c8bea9]">
+                      <FallbackIcon src={iconUrl} fallback={upgrade.nombre.slice(0, 1)} className="h-9 w-9" />
+                      <div className="min-w-0 flex-1">
+                        <span>↳ {upgrade.nombre} ({upgrade.tipo_mejora}, {upgrade.puntos} pt)</span>
+                        {upgradeCard && <UpgradeSlotSummary data={upgradeCard.datos} className="mt-1" />}
+                        {upgradeCard?.datos.aliados_conveniencia === true && <p className="mt-1 text-xs text-[#d5b875]">Aliados de conveniencia</p>}
+                        {upgradeCard?.datos.es_comandante_campo === true && <p className="mt-1 text-xs text-[#d5b875]">Comandante de campo</p>}
+                        {upgradeCard && <CardEscortList values={upgradeCard.datos.sequito} cards={cards} className="mt-2" />}
+                        {upgradeCard && <CardEscortList values={upgradeCard.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />}
+                      </div>
+                      <button type="button" onClick={() => removeUpgrade(index, upgrade.carta_id)} className="text-red-300">Quitar</button>
+                    </div>;
+                  })}
                   {disallowedEquipped.map((upgrade) => <p key={`disallowed-${upgrade.carta_id}`} className="ml-10 mt-2 text-xs text-amber-200">Aviso: «{upgrade.nombre}» ya equipada no está en las mejoras permitidas actuales.</p>)}
                   {totalSlots > unit.mejoras.length && <div className="ml-10 mt-3 flex flex-wrap gap-2"><select aria-label={`Mejora para ${unit.nombre}`} value={selectedUpgradeIds[unit.carta_id] ?? ""} onChange={(e) => setSelectedUpgradeIds({ ...selectedUpgradeIds, [unit.carta_id]: e.target.value })} className="min-w-[200px] flex-1 border border-[#a58b55]/30 bg-[#1a1915] px-3 py-2 text-sm"><option value="">Mejora compatible...</option>{compatible.map((upgrade) => <option key={upgrade.id} value={upgrade.id}>{upgrade.nombre} · {String(upgrade.datos.tipo_mejora)} · {upgrade.puntos} pt</option>)}</select><button type="button" onClick={() => addUpgrade(index)} disabled={!compatible.length} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875] disabled:opacity-50">Equipar</button></div>}
-                  {selectedUpgrade?.imagen_url && <div className="ml-10 mt-3 flex items-center gap-3 border border-[#a58b55]/20 bg-[#1a1915] p-3"><CardImageViewer key={selectedUpgrade.id} frontUrl={selectedUpgrade.imagen_url} backUrl={typeof selectedUpgrade.datos.reverso_url === "string" ? selectedUpgrade.datos.reverso_url : null} cardName={selectedUpgrade.nombre} cardType={selectedUpgrade.tipo_carta} cardData={selectedUpgrade.datos} className="h-24 w-auto max-w-full shrink-0" /><div className="min-w-0 flex-1"><span className="text-sm text-[#c8bea9]">Vista de mejora: {selectedUpgrade.nombre}</span><KeywordChips values={selectedUpgrade.datos.palabras_clave} className="mt-2" /></div><button type="button" onClick={() => setDetailCard(selectedUpgrade)} className="text-xs text-[#d5b875]">Ver detalles</button></div>}
+                  {selectedUpgrade && <div className="ml-10 mt-3 flex items-start gap-3 border border-[#a58b55]/20 bg-[#1a1915] p-3">
+                    {selectedUpgrade.imagen_url
+                      ? <CardImageViewer key={selectedUpgrade.id} frontUrl={selectedUpgrade.imagen_url} backUrl={typeof selectedUpgrade.datos.reverso_url === "string" ? selectedUpgrade.datos.reverso_url : null} cardName={selectedUpgrade.nombre} cardType={selectedUpgrade.tipo_carta} cardData={selectedUpgrade.datos} className="h-24 w-auto max-w-full shrink-0" />
+                      : <FallbackIcon src={getCardIconUrl(selectedUpgrade)} fallback={selectedUpgrade.nombre.slice(0, 1)} className="h-16 w-16" />}
+                    <div className="min-w-0 flex-1">
+                      <span className="text-sm text-[#c8bea9]">Vista de mejora: {selectedUpgrade.nombre}</span>
+                      <KeywordChips values={selectedUpgrade.datos.palabras_clave} className="mt-2" />
+                      <UpgradeSlotSummary data={selectedUpgrade.datos} className="mt-2" />
+                      <CardEscortList values={selectedUpgrade.datos.sequito} cards={cards} className="mt-2" />
+                      <CardEscortList values={selectedUpgrade.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />
+                      {selectedUpgrade.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}
+                      {selectedUpgrade.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}
+                    </div>
+                    <button type="button" onClick={() => setDetailCard(selectedUpgrade)} className="text-xs text-[#d5b875]">Ver detalles</button>
+                  </div>}
                 </li>;
               })}</ul> : <p className="mt-5 text-sm text-[#817967]">Añade unidades para ver sus categorías y mejoras.</p>}
             </section>
