@@ -30,6 +30,7 @@ import {
   getUpgradeSlotCounts,
   getDefenseDieColor,
   getUnitPortraitUrl,
+  getUnitMaxCopies,
   hasCardBack,
   parseUnitWeapons,
   slugify,
@@ -92,9 +93,13 @@ function serializeUnitWeapons(value: unknown) {
       nombre: weapon.nombre.trim(),
       tipo_ataque: weapon.tipo_ataque,
       gana_incremento_impacto: weapon.gana_incremento_impacto,
-      alcance: weapon.tipo_ataque === "Ataque a distancia" || weapon.alcance_min || weapon.alcance_max
-        ? `${weapon.alcance_min}-${weapon.alcance_max}`
-        : weapon.alcance_original ?? "",
+      alcance: weapon.tipo_ataque === "Ataque a distancia"
+        ? weapon.alcance_min === weapon.alcance_max
+          ? weapon.alcance_min
+          : `${weapon.alcance_min}-${weapon.alcance_max}`
+        : weapon.tipo_ataque === "Área"
+          ? weapon.alcance_max
+          : weapon.alcance_original ?? "",
       dados: Object.values(weapon.dados).some(Boolean) || weapon.dados_original == null
         ? `blanco:${weapon.dados.blanco}; negro:${weapon.dados.negro}; rojo:${weapon.dados.rojo}`
         : weapon.dados_original,
@@ -142,10 +147,17 @@ function UnitWeaponsEditor({ title, value, onChange }: { title: string; value: u
           {!WEAPON_ATTACK_TYPES.includes(weapon.tipo_ataque as (typeof WEAPON_ATTACK_TYPES)[number]) && <option value={weapon.tipo_ataque}>Mantener tipo existente: {weapon.tipo_ataque}</option>}
           {WEAPON_ATTACK_TYPES.map((attackType) => <option key={attackType} value={attackType}>{attackType}</option>)}
         </select></label>
-        {weapon.tipo_ataque === "Ataque a distancia" && <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm text-[#c8bea9]">Alcance mínimo<input type="number" min="0" step="1" value={weapon.alcance_min} onChange={(event) => updateWeapon(index, { alcance_min: Number(event.target.value) || 0 })} className={fieldClass} /></label>
-          <label className="text-sm text-[#c8bea9]">Alcance máximo<input type="number" min="0" step="1" value={weapon.alcance_max} onChange={(event) => updateWeapon(index, { alcance_max: Number(event.target.value) || 0 })} className={fieldClass} /></label>
-        </div>}
+        {weapon.tipo_ataque === "Ataque a distancia" && <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm text-[#c8bea9]">Alcance mínimo<input type="number" min="0" step="1" value={weapon.alcance_min} onChange={(event) => updateWeapon(index, { alcance_min: Number(event.target.value) || 0 })} className={fieldClass} /></label>
+            <label className="text-sm text-[#c8bea9]">Alcance máximo<input type="number" min="0" step="1" value={weapon.alcance_max} onChange={(event) => updateWeapon(index, { alcance_max: Number(event.target.value) || 0 })} className={fieldClass} /></label>
+          </div>
+          {weapon.alcance_min > weapon.alcance_max && <p role="alert" className="text-xs text-red-300">El alcance mínimo no puede superar al máximo.</p>}
+        </>}
+        {weapon.tipo_ataque === "Área" && <label className="block text-sm text-[#c8bea9]">Alcance<input type="number" min="0" step="1" value={weapon.alcance_max} onChange={(event) => {
+          const reach = Number(event.target.value) || 0;
+          updateWeapon(index, { alcance_min: reach, alcance_max: reach });
+        }} className={fieldClass} /></label>}
         <fieldset>
           <legend className="text-sm text-[#c8bea9]">Dados</legend>
           <div className="mt-2 grid gap-3 sm:grid-cols-3">
@@ -1132,6 +1144,14 @@ export function CardsTab({ supabase }: Props) {
 
   function parseData() {
     const parsed: Record<string, unknown> = { ...form.datos };
+    const weaponValues = form.tipo_carta === "unidad"
+      ? [form.datos.armas, ...(form.datos.tiene_reverso === true ? [form.datos.armas_reverso] : [])]
+      : form.tipo_carta === "mejora" ? [form.datos.reserva_ataque] : [];
+    if (weaponValues.some((value) =>
+      parseUnitWeapons(value).some((weapon) => weapon.tipo_ataque === "Ataque a distancia" && weapon.alcance_min > weapon.alcance_max),
+    )) {
+      throw new Error("El alcance mínimo de un ataque a distancia no puede superar al máximo.");
+    }
     if (form.tipo_carta === "unidad") {
       const slotCounts = getUpgradeSlotCounts(form.datos);
       parsed.mejoras_slots = slotCounts;
@@ -1147,6 +1167,12 @@ export function CardsTab({ supabase }: Props) {
       parsed.tiene_defecto = Boolean(form.datos.tiene_defecto);
       parsed.es_comandante_campo = Boolean(form.datos.es_comandante_campo);
       parsed.solitario = form.datos.solitario === true;
+      if (form.es_unica) {
+        const limit = Number(form.datos.max_copias);
+        parsed.max_copias = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 1;
+      } else {
+        delete parsed.max_copias;
+      }
       parsed.mejoras_permitidas = Array.isArray(form.datos.mejoras_permitidas)
         ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
         : [];
@@ -1304,7 +1330,19 @@ export function CardsTab({ supabase }: Props) {
         <h2 className="font-serif text-2xl text-[#e5d4ad]">{editingId ? "Editar carta" : "Crear carta"}</h2>
         <form onSubmit={save} className="mt-5 space-y-4">
           <label className="block text-sm text-[#c8bea9]">Nombre<input required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={fieldClass} /></label>
-          <label className="flex items-center gap-3 text-sm text-[#c8bea9]"><input type="checkbox" checked={form.es_unica} onChange={(e) => setForm({ ...form, es_unica: e.target.checked })} />Carta única (*).</label>
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="flex items-center gap-3 py-3 text-sm text-[#c8bea9]"><input type="checkbox" checked={form.es_unica} onChange={(event) => {
+              const checked = event.target.checked;
+              setForm((current) => ({
+                ...current,
+                es_unica: checked,
+                datos: checked && !(Number(current.datos.max_copias) >= 1)
+                  ? { ...current.datos, max_copias: 1 }
+                  : current.datos,
+              }));
+            }} />Carta única (*).</label>
+            {form.tipo_carta === "unidad" && form.es_unica && <label className="block min-w-36 text-sm text-[#c8bea9]">Máximo de copias<input type="number" min="1" step="1" value={Math.max(1, Math.floor(Number(form.datos.max_copias) || 1))} onChange={(event) => updateDataValue("max_copias", Math.max(1, Math.floor(Number(event.target.value) || 1)))} className={fieldClass} /></label>}
+          </div>
           <label className="block text-sm text-[#c8bea9]">Tipo de carta<select value={form.tipo_carta} onChange={(e) => changeType(e.target.value as CardType)} className={fieldClass}>{CARD_TYPES.map((type) => <option key={type} value={type}>{CARD_TYPE_LABELS[type]}</option>)}</select></label>
           <div className="flex items-end gap-3">
             <label className="block min-w-0 flex-1 text-sm text-[#c8bea9]">Ejército<select value={form.faccion} onChange={(e) => setForm({ ...form, faccion: e.target.value })} className={fieldClass}><option value="">Común / Sin ejército</option>{factions.map((faction) => <option key={faction.id} value={faction.slug}>{faction.nombre}</option>)}</select></label>
@@ -1515,7 +1553,7 @@ export function CardsTab({ supabase }: Props) {
             {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !cardIcon && card.tipo_carta !== "mando" && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
             {(cardIcon || card.tipo_carta === "mando") && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
-            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"}{card.tipo_carta !== "mando" && ` · ${card.puntos} pt`}</p>{card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-2" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}{(card.tipo_carta === "mando" || card.tipo_carta === "mejora") && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><AttackReserveSummary value={card.datos.reserva_ataque} className="mt-2" />{card.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}<UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"}{card.tipo_carta !== "mando" && ` · ${card.puntos} pt`}{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null && ` · Máx. ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}`}</p>{card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-2" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}{(card.tipo_carta === "mando" || card.tipo_carta === "mejora") && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><AttackReserveSummary value={card.datos.reserva_ataque} className="mt-2" />{card.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}<UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>
         <Status error={error} success={success} />

@@ -1,5 +1,5 @@
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
-import { parseUnitWeapons } from "@/lib/game-data";
+import { getWeaponRangeLabel, parseUnitWeapons } from "@/lib/game-data";
 
 export function AttackReserveSummary({ value, className = "" }: {
   value: unknown;
@@ -15,7 +15,7 @@ export function AttackReserveSummary({ value, className = "" }: {
         {attacks.map((attack, index) => <li key={`${attack.nombre}-${index}`} className="text-sm text-[#c8bea9]">
           <p className="font-medium text-[#e5d4ad]">
             {attack.nombre || `Ataque ${index + 1}`} · {attack.tipo_ataque}
-            {attack.tipo_ataque === "Ataque a distancia" ? ` (${attack.alcance_min}-${attack.alcance_max})` : ""}
+            {getWeaponRangeLabel(attack) ? ` (${getWeaponRangeLabel(attack)})` : ""}
             {attack.gana_incremento_impacto ? " · Impacto +" : ""}
           </p>
           <div className="mt-1"><WeaponDiceSummary dice={attack.dados} /></div>

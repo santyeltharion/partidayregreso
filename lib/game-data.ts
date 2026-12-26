@@ -79,6 +79,7 @@ export type Card = {
 };
 
 export type CardData = Record<string, unknown> & {
+  max_copias?: unknown;
   palabras_clave?: unknown;
   palabras_clave_que_anade?: unknown;
   palabras_clave_que_pierde?: unknown;
@@ -188,7 +189,12 @@ function parseWeaponDice(value: unknown): WeaponDice {
 
 function parseWeaponRange(value: unknown) {
   if (isRecord(value)) {
-    return { min: numberValue(value.min), max: numberValue(value.max) };
+    const min = numberValue(value.min ?? value.alcance_min);
+    return { min, max: numberValue(value.max ?? value.alcance_max ?? min) };
+  }
+  if (typeof value === "number") {
+    const reach = numberValue(value);
+    return { min: reach, max: reach };
   }
   const numbers = typeof value === "string" ? value.match(/\d+/g)?.map(Number) ?? [] : [];
   return { min: numberValue(numbers[0]), max: numberValue(numbers[1] ?? numbers[0]) };
@@ -206,23 +212,55 @@ function normalizeWeaponAttackType(value: unknown) {
 export function parseUnitWeapons(value: unknown): UnitWeapon[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isRecord).map((weapon) => {
-    const { nombre, tipo_ataque, alcance, dados, reglas, gana_incremento_impacto, ...extra } = weapon;
-    const range = parseWeaponRange(alcance);
+    const {
+      nombre,
+      tipo_ataque,
+      alcance,
+      alcance_min,
+      alcance_max,
+      dados,
+      dados_original,
+      alcance_original,
+      reglas,
+      gana_incremento_impacto,
+      ...extra
+    } = weapon;
+    const attackType = normalizeWeaponAttackType(tipo_ataque);
+    const range = alcance_min !== undefined || alcance_max !== undefined
+      ? { min: numberValue(alcance_min), max: numberValue(alcance_max ?? alcance_min) }
+      : parseWeaponRange(alcance);
+    const normalizedRange = attackType === "Área"
+      ? { min: range.max, max: range.max }
+      : range;
     return {
       nombre: typeof nombre === "string" ? nombre : "",
-      tipo_ataque: normalizeWeaponAttackType(tipo_ataque),
-      alcance_min: range.min,
-      alcance_max: range.max,
+      tipo_ataque: attackType,
+      alcance_min: normalizedRange.min,
+      alcance_max: normalizedRange.max,
       dados: parseWeaponDice(dados),
       reglas: Array.isArray(reglas)
         ? reglas.filter((rule): rule is string => typeof rule === "string").join("\n")
         : typeof reglas === "string" ? reglas : "",
       gana_incremento_impacto: gana_incremento_impacto === true,
       extra,
-      dados_original: dados,
-      alcance_original: alcance,
+      dados_original: dados_original ?? dados,
+      alcance_original: alcance_original ?? alcance,
     };
   });
+}
+
+export function getWeaponRangeLabel(weapon: Pick<UnitWeapon, "tipo_ataque" | "alcance_min" | "alcance_max">) {
+  if (weapon.tipo_ataque === "Área") return String(weapon.alcance_max);
+  if (weapon.tipo_ataque !== "Ataque a distancia") return "";
+  return weapon.alcance_min === weapon.alcance_max
+    ? String(weapon.alcance_min)
+    : `${weapon.alcance_min}–${weapon.alcance_max}`;
+}
+
+export function getUnitMaxCopies(card: Pick<Card, "es_unica" | "nombre" | "datos">) {
+  if (!card.es_unica && !card.nombre.includes("*")) return null;
+  const savedLimit = Number(card.datos.max_copias);
+  return Number.isFinite(savedLimit) && savedLimit >= 1 ? Math.floor(savedLimit) : 1;
 }
 
 export function getDefenseDieColor(value: unknown): DefenseDieColor {

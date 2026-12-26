@@ -11,7 +11,7 @@ import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
-import { getCardIconUrl, getLegacyCardBackText, hasCardBack, parseUnitWeapons, type Card } from "@/lib/game-data";
+import { getCardIconUrl, getLegacyCardBackText, getUnitMaxCopies, getWeaponRangeLabel, hasCardBack, parseUnitWeapons, type Card } from "@/lib/game-data";
 import { SPECIAL_RULES } from "@/lib/special-rules";
 
 export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onClose }: {
@@ -61,14 +61,14 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
           </div>}
           <div className="space-y-4">
             {!card.imagen_url && !reverseImageUrl && hasCardBack(card.datos) && <button type="button" aria-pressed={showBack} onClick={() => setFlippedCardId(showBack ? null : card.id)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">{showBack ? "Ver anverso" : "Ver reverso"}</button>}
-            {card.tipo_carta === "mando" ? card.es_unica && <p className="text-sm text-[#d5b875]">Única</p> : <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.es_unica ? " · Única" : ""}</p>}
+            {card.tipo_carta === "mando" ? card.es_unica && <p className="text-sm text-[#d5b875]">Única</p> : <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null ? ` · Máximo ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}` : card.es_unica ? " · Única" : ""}</p>}
             {showBack ? <>
               <section className="space-y-3">
                 <h3 className="font-serif text-lg text-[#d5b875]">Parte trasera</h3>
                 {reverseWeapons.length > 0 && <div>
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-[#d5b875]">Armas</h4>
                   <ul className="mt-2 space-y-3">{reverseWeapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-xs text-[#c8bea9]">
-                    <p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{weapon.tipo_ataque === "Ataque a distancia" ? ` (${weapon.alcance_min}-${weapon.alcance_max})` : ""}{weapon.gana_incremento_impacto ? " · Impacto +" : ""}</p>
+                    <p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{getWeaponRangeLabel(weapon) ? ` (${getWeaponRangeLabel(weapon)})` : ""}{weapon.gana_incremento_impacto ? " · Impacto +" : ""}</p>
                     <div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>
                     {weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}
                   </li>)}</ul>
@@ -91,7 +91,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
               {card.tipo_carta === "unidad" && weapons.length > 0 && <section>
                 <h3 className="font-serif text-lg text-[#d5b875]">Armas</h3>
                 <ul className="mt-2 space-y-3">{weapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-sm text-[#c8bea9]">
-                  <p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{weapon.tipo_ataque === "Ataque a distancia" ? ` (${weapon.alcance_min}-${weapon.alcance_max})` : ""}{weapon.gana_incremento_impacto ? " · Impacto +" : ""}</p>
+                  <p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{getWeaponRangeLabel(weapon) ? ` (${getWeaponRangeLabel(weapon)})` : ""}{weapon.gana_incremento_impacto ? " · Impacto +" : ""}</p>
                   <div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>
                   {weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-[#aaa18e]">{weapon.reglas}</p>}
                   <SpecialRulesSummary values={weapon.extra?.reglas_especiales} className="mt-2" />

@@ -19,6 +19,8 @@ import {
   getUpgradeCategorySlug,
   getDefenseDieColor,
   getUnitPortraitUrl,
+  getUnitMaxCopies,
+  getWeaponRangeLabel,
   LIST_LIMITS,
   parseUnitWeapons,
   getUpgradeSlotCounts,
@@ -85,9 +87,6 @@ function getUnitRuleMessages(card: Card, units: ArmyEntry[], deck: CommandSlot[]
     const forbiddenCard = cards.find((item) => item.id === forbiddenId);
     messages.push(`No puede estar en la lista junto con «${forbiddenCard?.nombre ?? "la carta incompatible"}».`);
   }
-  if ((card.es_unica || card.nombre.includes("*")) && otherUnits.some((unit) => unit.carta_id === card.id)) {
-    messages.push("Las cartas únicas (*) solo pueden incluirse una vez.");
-  }
   const existingSolitary = otherUnits.find((unit) => cards.find((item) => item.id === unit.carta_id)?.datos.solitario === true);
   if (card.datos.solitario === true && otherUnits.length) {
     messages.push("Una unidad Solitaria no puede añadirse junto con otras unidades.");
@@ -142,6 +141,13 @@ function getCardReferenceIds(value: unknown) {
   return (Array.isArray(value) ? value : typeof value === "string" ? [value] : [])
     .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
     .map((item) => item.trim());
+}
+
+function getUnitCopyLimitMessage(card: Card, units: ArmyEntry[]) {
+  const limit = getUnitMaxCopies(card);
+  if (limit === null) return "";
+  const count = units.filter((unit) => unit.carta_id === card.id).length;
+  return count >= limit ? `El máximo permitido para «${card.nombre}» es ${limit} copia(s).` : "";
 }
 
 function getSavedListErrorMessage(error: { code?: string; message: string }, action: string) {
@@ -293,12 +299,15 @@ export default function ListsPage() {
     counts[unit.categoria] += 1;
     return counts;
   }, { comandante: 0, basica: 0, especial: 0, apoyo: 0, pesada: 0 }), [units]);
-  const duplicateUnique = useMemo(() => {
+  const unitCopyLimitWarnings = useMemo(() => {
     const countById = new Map<string, number>();
     for (const unit of units) countById.set(unit.carta_id, (countById.get(unit.carta_id) ?? 0) + 1);
-    return units.some((unit) => {
-      const card = cards.find((item) => item.id === unit.carta_id);
-      return card && (card.es_unica || card.nombre.includes("*")) && (countById.get(card.id) ?? 0) > 1;
+    return [...countById.entries()].flatMap(([cardId, count]) => {
+      const card = cards.find((item) => item.id === cardId && item.tipo_carta === "unidad");
+      const limit = card ? getUnitMaxCopies(card) : null;
+      return card && limit !== null && count > limit
+        ? [`«${card.nombre}» está incluida ${count} veces; el máximo permitido es ${limit}.`]
+        : [];
     });
   }, [cards, units]);
 
@@ -382,7 +391,7 @@ export default function ListsPage() {
 
   function addUnit(card: Card) {
     if (card.tipo_carta !== "unidad") return;
-    const ruleMessages = getUnitRuleMessages(card, units, deck, cards);
+    const ruleMessages = [...getUnitRuleMessages(card, units, deck, cards), getUnitCopyLimitMessage(card, units)].filter(Boolean);
     if (ruleMessages.length) {
       setNotice(ruleMessages.join(" "));
       return;
@@ -507,7 +516,7 @@ export default function ListsPage() {
   function validateBeforeSave() {
     if (!name.trim()) return "Escribe un nombre para la lista.";
     if (!factionSlug) return "Selecciona un ejército principal.";
-    if (duplicateUnique) return "La lista repite una carta única (*).";
+    if (unitCopyLimitWarnings.length) return "Una o más unidades superan su máximo de copias permitido.";
     if (unitRuleWarnings.length) return "Corrige las dependencias e incompatibilidades de las unidades antes de guardar.";
     if (totalDeckCards !== 7 || [1, 2, 3, 4].some((priority) => priorityCounts[priority] !== (priority === 4 ? 1 : 2))) return "Completa el mazo con 2 cartas de prioridad 1, 2 de prioridad 2, 2 de prioridad 3 y 1 de prioridad 4.";
     return "";
@@ -655,16 +664,18 @@ export default function ListsPage() {
           </div>
           <label className="mt-3 block text-sm text-[#c8bea9]">Buscar unidad<input type="search" value={unitSearch} onChange={(event) => setUnitSearch(event.target.value)} placeholder="Nombre de la unidad..." className={inputClass} /></label>
           {categoryUnitChoices.length ? <ul className="mt-4 space-y-2">{categoryUnitChoices.map((card) => {
-            const ruleMessages = getUnitRuleMessages(card, units, deck, cards);
+            const ruleMessages = [...getUnitRuleMessages(card, units, deck, cards), getUnitCopyLimitMessage(card, units)].filter(Boolean);
+            const copyLimit = getUnitMaxCopies(card);
+            const includedCopies = units.filter((unit) => unit.carta_id === card.id).length;
             return <li key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3">
               <button type="button" onClick={() => openCardDetails(card)} className="flex min-w-[220px] flex-1 items-center gap-3 text-left">
                 <FallbackIcon src={getUnitPortraitUrl(card) ?? `/iconos/categorias/${CATEGORY_ICON_SLUGS[unitPickerCategory]}.png`} fallback={card.nombre.slice(0, 1)} className="h-11 w-11" />
-                <span className="min-w-0"><span className="block text-[#e5d4ad]">{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{card.puntos} pt{card.faccion ? ` · ${armies.find((army) => army.slug === card.faccion)?.nombre ?? card.faccion}` : " · Común"}</span>
+                <span className="min-w-0"><span className="block text-[#e5d4ad]">{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{card.puntos} pt{card.faccion ? ` · ${armies.find((army) => army.slug === card.faccion)?.nombre ?? card.faccion}` : " · Común"}{copyLimit !== null ? ` · ${includedCopies}/${copyLimit} copias` : ""}</span>
                   {card.datos.solitario === true && <span className="mt-1 inline-block border border-[#a58b55]/35 px-2 py-0.5 text-[10px] uppercase text-[#e2c47e]">Solitario</span>}
                 </span>
               </button>
               <button type="button" onClick={() => addUnit(card)} disabled={ruleMessages.length > 0} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875] disabled:cursor-not-allowed disabled:opacity-40">Añadir unidad</button>
-              {ruleMessages.length > 0 && <p className="w-full text-xs text-amber-200">{ruleMessages.join(" ")}</p>}
+              {ruleMessages.length > 0 && <p className={`w-full text-xs ${getUnitCopyLimitMessage(card, units) ? "text-red-300" : "text-amber-200"}`}>{ruleMessages.join(" ")}</p>}
               <CardEscortList values={card.datos.sequito} cards={cards} className="w-full" />
             </li>;
           })}</ul> : <p className="mt-4 text-sm text-[#817967]">No hay unidades disponibles de esta categoría para el ejército y los filtros actuales.</p>}
@@ -728,7 +739,10 @@ export default function ListsPage() {
                 const attackIncrement = typeof card?.datos.incrementos_ataque === "string" ? card.datos.incrementos_ataque : "";
                 const defenseIncrement = typeof card?.datos.incrementos_defensa === "string" ? card.datos.incrementos_defensa : "";
                 const defenseDie = getDefenseDieColor(card?.datos.tipo_dado_defensa);
-                return <li key={`${unit.carta_id}-${index}`} className={`border p-4 ${missingMandatoryEquipment.length ? "border-red-500/70 bg-red-950/20" : "border-[#a58b55]/20 bg-[#11110f]"}`}>
+                const unitMaxCopies = card ? getUnitMaxCopies(card) : null;
+                const unitCopies = units.filter((entry) => entry.carta_id === unit.carta_id).length;
+                const unitCopyLimitExceeded = unitMaxCopies !== null && unitCopies > unitMaxCopies;
+                return <li key={`${unit.carta_id}-${index}`} className={`border p-4 ${missingMandatoryEquipment.length || unitCopyLimitExceeded ? "border-red-500/70 bg-red-950/20" : "border-[#a58b55]/20 bg-[#11110f]"}`}>
                   <div><div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!card} onClick={() => card && openCardDetails(card, unit.mejoras.map((upgrade) => upgrade.carta_id))} className="flex min-w-[220px] flex-1 items-center gap-3 text-left disabled:cursor-default">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<span className="min-w-0"><span className="block text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</span>{card?.datos.solitario === true && <span className="mt-2 inline-flex border border-[#a58b55]/35 px-2 py-1 text-[10px] uppercase tracking-wide text-[#e2c47e]">Solitario</span>}</span></button><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>{card && <KeywordChips values={effectiveKeywords} className="ml-15 mt-2" />}</div>
                   {card && <CardEscortList values={card.datos.sequito} cards={cards} className="ml-15 mt-3" />}
                   <div className="ml-15 mt-2 flex flex-wrap items-center gap-3 text-xs text-[#aaa18e]">
@@ -736,7 +750,7 @@ export default function ListsPage() {
                     {attackIncrement && <span>Ataque: {attackIncrement}</span>}
                     {defenseIncrement && <span>Incremento en defensa: {defenseIncrement}</span>}
                   </div>
-                  {weapons.length > 0 && <details className="ml-15 mt-2 text-xs text-[#c8bea9]"><summary className="cursor-pointer text-[#d5b875]">Armas ({weapons.length})</summary><ul className="mt-2 space-y-2">{weapons.map((weapon, weaponIndex) => <li key={`${weapon.nombre}-${weaponIndex}`}><div className="flex flex-wrap items-center gap-2"><span className="text-[#e5d4ad]">{weapon.nombre || `Arma ${weaponIndex + 1}`}</span> · {weapon.tipo_ataque}{weapon.tipo_ataque === "Ataque a distancia" ? ` (${weapon.alcance_min}-${weapon.alcance_max})` : ""}{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</div><div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>{weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}</li>)}</ul></details>}
+                  {weapons.length > 0 && <details className="ml-15 mt-2 text-xs text-[#c8bea9]"><summary className="cursor-pointer text-[#d5b875]">Armas ({weapons.length})</summary><ul className="mt-2 space-y-2">{weapons.map((weapon, weaponIndex) => <li key={`${weapon.nombre}-${weaponIndex}`}><div className="flex flex-wrap items-center gap-2"><span className="text-[#e5d4ad]">{weapon.nombre || `Arma ${weaponIndex + 1}`}</span> · {weapon.tipo_ataque}{getWeaponRangeLabel(weapon) ? ` (${getWeaponRangeLabel(weapon)})` : ""}{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</div><div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>{weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}</li>)}</ul></details>}
                   {missingMandatoryEquipment.length > 0 && <div role="alert" className="ml-15 mt-3 border border-red-500/50 bg-red-950/30 px-3 py-2 text-xs text-red-200">
                     <p className="font-semibold">Equipo obligatorio pendiente</p>
                     <ul className="mt-1 list-inside list-disc">{missingMandatoryEquipment.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul>
@@ -862,7 +876,7 @@ export default function ListsPage() {
               <p className={`mt-4 text-lg ${totalPoints <= allowedPoints ? "text-green-300" : "text-red-300"}`}>Puntos: {totalPoints} / {allowedPoints}</p>
               {totalPoints > basePoints && totalPoints <= allowedPoints && <p className="mt-2 text-sm text-[#e2c47e]">La lista supera el límite base, pero cabe dentro del margen configurable.</p>}
               {totalPoints > allowedPoints && <p className="mt-2 text-sm text-red-300">La lista supera el tope de puntos y el margen elegido.</p>}
-              {duplicateUnique && <p className="mt-3 text-sm text-red-300">Hay una carta única repetida; elimina las copias extra.</p>}
+              {unitCopyLimitWarnings.map((warning) => <p key={warning} className="mt-3 border border-red-500/30 bg-red-950/20 px-3 py-2 text-sm text-red-300">{warning}</p>)}
               {unitRuleWarnings.map((warning, index) => <p key={index} className="mt-3 border border-amber-500/20 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">Aviso: {warning}</p>)}
               <ul className="mt-5 space-y-2">{(Object.keys(CATEGORY_LABELS) as Category[]).map((category) => {
                 const limit = LIST_LIMITS[mode][category];
