@@ -8,6 +8,7 @@ import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardDetailsDialog } from "@/components/card-details-dialog";
 import { CardEscortList } from "@/components/card-escort-list";
 import { AttackReserveSummary } from "@/components/attack-reserve-summary";
+import { MandatoryEquipmentSummary } from "@/components/mandatory-equipment-summary";
 import { FallbackIcon } from "@/components/fallback-icon";
 import { KeywordChips } from "@/components/keyword-chips";
 import { SiteShell } from "@/components/site-shell";
@@ -181,6 +182,7 @@ export default function CardsCatalogPage() {
                     {card.reglas_texto && <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#aaa18e]">{card.reglas_texto}</p>}
                     {card.tipo_carta === "mando" && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-4" />}
                     {card.tipo_carta === "mejora" && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-4" />}
+                    <MandatoryEquipmentSummary data={card.datos} cards={cards} className="mt-4" />
                     <CardEscortList values={card.datos.sequito} cards={cards} className="mt-4" />
                     {card.tipo_carta === "mejora" && <>
                       <AttackReserveSummary value={card.datos.reserva_ataque} className="mt-4" />

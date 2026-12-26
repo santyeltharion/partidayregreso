@@ -15,6 +15,7 @@ import {
   CATEGORY_LABELS,
   CATEGORY_ICON_SLUGS,
   getCardIconUrl,
+  getMandatoryEquipment,
   getUpgradeCategorySlug,
   getDefenseDieColor,
   getUnitPortraitUrl,
@@ -112,6 +113,31 @@ function getPermittedUpgradeIds(card: Card) {
     : [];
 }
 
+function getMissingMandatoryEquipment(unitCard: Card, equippedUpgrades: Card[], cards: Card[]) {
+  const requirements = [unitCard, ...equippedUpgrades]
+    .map((card) => getMandatoryEquipment(card.datos))
+    .filter((requirement): requirement is NonNullable<typeof requirement> => Boolean(requirement));
+  const equippedIds = new Set(equippedUpgrades.map((upgrade) => upgrade.id));
+  const equippedSlots = new Set(equippedUpgrades.map((upgrade) =>
+    typeof upgrade.datos.tipo_mejora === "string" ? getUpgradeCategorySlug(upgrade.datos.tipo_mejora) : "",
+  ));
+  const missing = new Map<string, string>();
+
+  for (const requirement of requirements) {
+    for (const value of requirement.valores) {
+      if (requirement.modo === "mejora_concreta" && !equippedIds.has(value)) {
+        const requiredCard = cards.find((card) => card.id === value);
+        missing.set(`${requirement.modo}:${value}`, `Mejora obligatoria: ${requiredCard?.nombre ?? value}`);
+      }
+      if (requirement.modo === "ranura" && !equippedSlots.has(value)) {
+        const label = UPGRADE_CATEGORIES.find((slot) => slot.slug === value)?.label ?? value.replaceAll("-", " ");
+        missing.set(`${requirement.modo}:${value}`, `Ranura obligatoria sin cubrir: ${label}`);
+      }
+    }
+  }
+  return [...missing.values()];
+}
+
 function getCardReferenceIds(value: unknown) {
   return (Array.isArray(value) ? value : typeof value === "string" ? [value] : [])
     .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
@@ -149,6 +175,7 @@ export default function ListsPage() {
   const [unitPickerCategory, setUnitPickerCategory] = useState<Category | null>(null);
   const [unitSearch, setUnitSearch] = useState("");
   const [selectedUpgradeIds, setSelectedUpgradeIds] = useState<Record<string, string>>({});
+  const [upgradePickerTypes, setUpgradePickerTypes] = useState<Record<string, string>>({});
   const [detailCard, setDetailCard] = useState<Card | null>(null);
   const [detailEquippedUpgrades, setDetailEquippedUpgrades] = useState<Card[]>([]);
   const [armyId, setArmyId] = useState<string | null>(null);
@@ -313,6 +340,46 @@ export default function ListsPage() {
       .filter((item): item is Card => Boolean(item)));
   }
 
+  function getUpgradeUnavailableReason(unitIndex: number, upgrade: Card) {
+    const unit = units[unitIndex];
+    if (!unit) return "No se encuentra la unidad.";
+    if (unit.mejoras.some((equipped) => equipped.carta_id === upgrade.id)) return "Ya equipada";
+    if (!showAllFactions && upgrade.faccion?.trim() && !allowedFactionSlugs.includes(upgrade.faccion.trim())) {
+      return "No compatible con la facción";
+    }
+
+    const unitCard = cards.find((card) => card.id === unit.carta_id);
+    if (!unitCard) return "No se encuentra la carta de unidad";
+    const permittedUpgradeIds = getPermittedUpgradeIds(unitCard);
+    if (permittedUpgradeIds.length && !permittedUpgradeIds.includes(upgrade.id)) return "No permitida por las reglas de la unidad";
+
+    const conflictingUnit = units.find((entry) => {
+      const entryCard = cards.find((item) => item.id === entry.carta_id);
+      return entryCard?.datos.imposible_si === upgrade.id;
+    });
+    if (conflictingUnit) return `Incompatible con ${conflictingUnit.nombre}`;
+
+    const upgradeIncompatibilities = getCardReferenceIds(upgrade.datos.incompatible_con);
+    if (upgradeIncompatibilities.includes(unitCard.id) || getCardReferenceIds(unitCard.datos.incompatible_con).includes(upgrade.id)) {
+      return `Incompatible con ${unitCard.nombre}`;
+    }
+    const incompatibleUpgrade = unit.mejoras.find((equipped) => {
+      const equippedCard = cards.find((item) => item.id === equipped.carta_id);
+      return upgradeIncompatibilities.includes(equipped.carta_id) ||
+        Boolean(equippedCard && getCardReferenceIds(equippedCard.datos.incompatible_con).includes(upgrade.id));
+    });
+    if (incompatibleUpgrade) return `Incompatible con ${incompatibleUpgrade.nombre}`;
+
+    if (typeof upgrade.datos.tipo_mejora !== "string") return "La mejora no tiene una categoría válida";
+    const upgradeSlug = getUpgradeCategorySlug(upgrade.datos.tipo_mejora);
+    const slots = getUpgradeSlotCounts(unitCard.datos);
+    const usedSlotsForType = unit.mejoras.filter((item) => getUpgradeCategorySlug(item.tipo_mejora) === upgradeSlug).length;
+    if (!upgradeSlug || (slots[upgradeSlug] ?? 0) <= usedSlotsForType) return "No hay una ranura disponible de este tipo";
+    const totalSlots = Object.values(slots).reduce((sum, count) => sum + count, 0);
+    if (unit.mejoras.length >= totalSlots) return "No quedan ranuras de mejora disponibles";
+    return "";
+  }
+
   function addUnit(card: Card) {
     if (card.tipo_carta !== "unidad") return;
     const ruleMessages = getUnitRuleMessages(card, units, deck, cards);
@@ -331,65 +398,27 @@ export default function ListsPage() {
     setUnitSearch("");
   }
 
-  function addUpgrade(unitIndex: number) {
+  function addUpgrade(unitIndex: number, upgradeId = selectedUpgradeIds[units[unitIndex]?.carta_id ?? ""]) {
     const unit = units[unitIndex];
     if (!unit) return;
     const unitCard = cards.find((card) => card.id === unit.carta_id);
-    const upgrade = cards.find((card) => card.id === selectedUpgradeIds[unit.carta_id] && card.tipo_carta === "mejora");
+    const upgrade = cards.find((card) => card.id === upgradeId && card.tipo_carta === "mejora");
     if (!unitCard || !upgrade) return;
+    const unavailableReason = getUpgradeUnavailableReason(unitIndex, upgrade);
+    if (unavailableReason) {
+      setNotice(unavailableReason);
+      return;
+    }
     const upgradeType = upgrade.datos.tipo_mejora;
     if (typeof upgradeType !== "string") {
       setNotice("La mejora no tiene una categoría válida.");
-      return;
-    }
-    const permittedUpgradeIds = getPermittedUpgradeIds(unitCard);
-    if (permittedUpgradeIds.length && !permittedUpgradeIds.includes(upgrade.id)) {
-      setNotice(`«${upgrade.nombre}» no está permitida para «${unit.nombre}».`);
-      return;
-    }
-    const conflictingUnit = units.find((entry) => {
-      const entryCard = cards.find((item) => item.id === entry.carta_id);
-      return entryCard?.datos.imposible_si === upgrade.id;
-    });
-    if (conflictingUnit) {
-      setNotice(`«${upgrade.nombre}» es incompatible con «${conflictingUnit.nombre}».`);
-      return;
-    }
-    const upgradeIncompatibilities = getCardReferenceIds(upgrade.datos.incompatible_con);
-    if (upgradeIncompatibilities.includes(unitCard.id) || getCardReferenceIds(unitCard.datos.incompatible_con).includes(upgrade.id)) {
-      setNotice(`«${upgrade.nombre}» es incompatible con «${unitCard.nombre}».`);
-      return;
-    }
-    const incompatibleUpgrade = unit.mejoras.find((equipped) => {
-      const equippedCard = cards.find((item) => item.id === equipped.carta_id);
-      return upgradeIncompatibilities.includes(equipped.carta_id) ||
-        Boolean(equippedCard && getCardReferenceIds(equippedCard.datos.incompatible_con).includes(upgrade.id));
-    });
-    if (incompatibleUpgrade) {
-      setNotice(`«${upgrade.nombre}» es incompatible con «${incompatibleUpgrade.nombre}».`);
-      return;
-    }
-    const upgradeSlug = getUpgradeCategorySlug(upgradeType);
-    const slots = getUpgradeSlotCounts(unitCard.datos);
-    const slotsForType = slots[upgradeSlug] ?? 0;
-    const usedSlotsForType = unit.mejoras.filter((item) => slugify(item.tipo_mejora) === upgradeSlug).length;
-    if (!upgradeSlug || slotsForType === 0 || usedSlotsForType >= slotsForType) {
-      setNotice("La mejora no coincide con ninguna ranura compatible.");
-      return;
-    }
-    const totalSlots = Object.values(slots).reduce((sum, count) => sum + count, 0);
-    if (unit.mejoras.length >= totalSlots) {
-      setNotice(`Esta unidad solo tiene ${totalSlots} ranuras de mejora.`);
-      return;
-    }
-    if (unit.mejoras.some((item) => item.carta_id === upgrade.id)) {
-      setNotice("No puedes repetir la misma mejora en una unidad.");
       return;
     }
     setUnits((current) => current.map((item, index) => index === unitIndex ? {
       ...item,
       mejoras: [...item.mejoras, { carta_id: upgrade.id, nombre: upgrade.nombre, tipo_mejora: upgradeType, puntos: upgrade.puntos }],
     } : item));
+    setSelectedUpgradeIds((current) => ({ ...current, [unit.carta_id]: "" }));
     setNotice("");
   }
 
@@ -670,30 +699,36 @@ export default function ListsPage() {
                 const slots = card ? getUpgradeSlotCounts(card.datos) : {};
                 const totalSlots = Object.values(slots).reduce((sum, count) => sum + count, 0);
                 const slotIcons = Object.entries(slots).flatMap(([slug, count]) => Array.from({ length: count }, () => slug));
-                const compatible = upgradeChoices.filter((upgrade) => {
-                  if (typeof upgrade.datos.tipo_mejora !== "string") return false;
-                  const permittedIds = card ? getPermittedUpgradeIds(card) : [];
-                  if (permittedIds.length && !permittedIds.includes(upgrade.id)) return false;
-                  const slug = getUpgradeCategorySlug(upgrade.datos.tipo_mejora);
-                  const used = unit.mejoras.filter((chosen) => getUpgradeCategorySlug(chosen.tipo_mejora) === slug).length;
-                  return (slots[slug] ?? 0) > used && !unit.mejoras.some((chosen) => chosen.carta_id === upgrade.id);
-                });
                 const permittedIds = card ? getPermittedUpgradeIds(card) : [];
                 const disallowedEquipped = permittedIds.length
                   ? unit.mejoras.filter((upgrade) => !permittedIds.includes(upgrade.carta_id))
                   : [];
-                const selectedUpgrade = cards.find((item) => item.id === selectedUpgradeIds[unit.carta_id] && item.tipo_carta === "mejora");
+                const selectedUpgrade = cards.find((item) =>
+                  item.id === selectedUpgradeIds[unit.carta_id] &&
+                  item.tipo_carta === "mejora" &&
+                  typeof item.datos.tipo_mejora === "string" &&
+                  getUpgradeCategorySlug(item.datos.tipo_mejora) === upgradePickerTypes[unit.carta_id],
+                );
                 const equippedUpgradeCards = unit.mejoras
                   .map((upgrade) => cards.find((item) => item.id === upgrade.carta_id && item.tipo_carta === "mejora"))
                   .filter((upgrade): upgrade is Card => Boolean(upgrade));
                 const effectiveKeywords = card ? getEffectiveKeywords(card.datos.palabras_clave, equippedUpgradeCards.map((upgrade) => upgrade.datos)) : [];
+                const missingMandatoryEquipment = card ? getMissingMandatoryEquipment(card, equippedUpgradeCards, cards) : [];
+                const activeUpgradeType = upgradePickerTypes[unit.carta_id] ?? "";
+                const upgradesOfActiveType = activeUpgradeType
+                  ? upgradeChoices.filter((upgrade) =>
+                    typeof upgrade.datos.tipo_mejora === "string" &&
+                    getUpgradeCategorySlug(upgrade.datos.tipo_mejora) === activeUpgradeType,
+                  )
+                  : [];
+                const selectedUpgradeIssue = selectedUpgrade ? getUpgradeUnavailableReason(index, selectedUpgrade) : "";
                 const unitTotal = unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
                 const portraitUrl = card ? getUnitPortraitUrl(card) : null;
                 const weapons = card ? parseUnitWeapons(card.datos.armas) : [];
                 const attackIncrement = typeof card?.datos.incrementos_ataque === "string" ? card.datos.incrementos_ataque : "";
                 const defenseIncrement = typeof card?.datos.incrementos_defensa === "string" ? card.datos.incrementos_defensa : "";
                 const defenseDie = getDefenseDieColor(card?.datos.tipo_dado_defensa);
-                return <li key={`${unit.carta_id}-${index}`} className="border border-[#a58b55]/20 bg-[#11110f] p-4">
+                return <li key={`${unit.carta_id}-${index}`} className={`border p-4 ${missingMandatoryEquipment.length ? "border-red-500/70 bg-red-950/20" : "border-[#a58b55]/20 bg-[#11110f]"}`}>
                   <div><div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!card} onClick={() => card && openCardDetails(card, unit.mejoras.map((upgrade) => upgrade.carta_id))} className="flex min-w-[220px] flex-1 items-center gap-3 text-left disabled:cursor-default">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<span className="min-w-0"><span className="block text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</span>{card?.datos.solitario === true && <span className="mt-2 inline-flex border border-[#a58b55]/35 px-2 py-1 text-[10px] uppercase tracking-wide text-[#e2c47e]">Solitario</span>}</span></button><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>{card && <KeywordChips values={effectiveKeywords} className="ml-15 mt-2" />}</div>
                   {card && <CardEscortList values={card.datos.sequito} cards={cards} className="ml-15 mt-3" />}
                   <div className="ml-15 mt-2 flex flex-wrap items-center gap-3 text-xs text-[#aaa18e]">
@@ -702,12 +737,39 @@ export default function ListsPage() {
                     {defenseIncrement && <span>Incremento en defensa: {defenseIncrement}</span>}
                   </div>
                   {weapons.length > 0 && <details className="ml-15 mt-2 text-xs text-[#c8bea9]"><summary className="cursor-pointer text-[#d5b875]">Armas ({weapons.length})</summary><ul className="mt-2 space-y-2">{weapons.map((weapon, weaponIndex) => <li key={`${weapon.nombre}-${weaponIndex}`}><div className="flex flex-wrap items-center gap-2"><span className="text-[#e5d4ad]">{weapon.nombre || `Arma ${weaponIndex + 1}`}</span> · {weapon.tipo_ataque}{weapon.tipo_ataque === "Ataque a distancia" ? ` (${weapon.alcance_min}-${weapon.alcance_max})` : ""}{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</div><div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>{weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}</li>)}</ul></details>}
-                  <div className="ml-15 mt-3 flex flex-wrap items-center gap-2" aria-label="Huecos de mejora disponibles">
+                  {missingMandatoryEquipment.length > 0 && <div role="alert" className="ml-15 mt-3 border border-red-500/50 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+                    <p className="font-semibold">Equipo obligatorio pendiente</p>
+                    <ul className="mt-1 list-inside list-disc">{missingMandatoryEquipment.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul>
+                  </div>}
+                  <div className="ml-15 mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Seleccionar ranura de mejora">
                     {slotIcons.length ? slotIcons.map((slug, slotIndex) => {
                       const category = UPGRADE_CATEGORIES.find((item) => item.slug === slug);
-                      return <FallbackIcon key={`${slug}-${slotIndex}`} src={`/iconos/mejoras/${slug}.png`} fallback={(category?.label ?? slug).slice(0, 1)} className="h-8 w-8" />;
+                      const selected = activeUpgradeType === slug;
+                      return <button key={`${slug}-${slotIndex}`} type="button" aria-label={`Mostrar mejoras de ${category?.label ?? slug}`} aria-expanded={selected} onClick={() => {
+                        setUpgradePickerTypes((current) => ({ ...current, [unit.carta_id]: selected ? "" : slug }));
+                        setSelectedUpgradeIds((current) => ({ ...current, [unit.carta_id]: "" }));
+                      }} className={`rounded-full border p-1 ${selected ? "border-[#d5b875] bg-[#29261f]" : "border-[#a58b55]/30 hover:border-[#d5b875]"}`}>
+                        <FallbackIcon src={`/iconos/mejoras/${slug}.png`} fallback={(category?.label ?? slug).slice(0, 1)} className="h-8 w-8" />
+                      </button>;
                     }) : <span className="text-xs text-[#817967]">Sin huecos de mejora</span>}
                   </div>
+                  {activeUpgradeType && <section className="ml-15 mt-3 border border-[#a58b55]/20 bg-[#1a1915] p-3">
+                    <h3 className="text-sm text-[#d5b875]">Mejoras · {UPGRADE_CATEGORIES.find((item) => item.slug === activeUpgradeType)?.label ?? activeUpgradeType}</h3>
+                    {upgradesOfActiveType.length ? <ul className="mt-2 space-y-2">{upgradesOfActiveType.map((upgrade) => {
+                      const issue = getUpgradeUnavailableReason(index, upgrade);
+                      const selected = selectedUpgradeIds[unit.carta_id] === upgrade.id;
+                      return <li key={upgrade.id}>
+                        <button type="button" disabled={Boolean(issue)} aria-pressed={selected} onClick={() => setSelectedUpgradeIds((current) => ({ ...current, [unit.carta_id]: upgrade.id }))} className={`flex w-full items-center gap-3 border p-2 text-left disabled:cursor-not-allowed ${selected ? "border-[#d5b875] bg-[#29261f]" : "border-[#a58b55]/20"} ${issue ? "opacity-60" : "hover:border-[#d5b875]"}`}>
+                          <FallbackIcon src={getCardIconUrl(upgrade)} fallback={upgrade.nombre.slice(0, 1)} className="h-9 w-9" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm text-[#e5d4ad]">{upgrade.nombre} · {upgrade.puntos} pt</span>
+                            <span className={`mt-1 block text-xs ${issue ? "text-amber-200" : "text-green-300"}`}>{issue || "Compatible"}</span>
+                          </span>
+                        </button>
+                      </li>;
+                    })}</ul> : <p className="mt-2 text-xs text-[#817967]">No hay mejoras de este tipo en el catálogo.</p>}
+                    {selectedUpgrade && !selectedUpgradeIssue && <button type="button" onClick={() => addUpgrade(index, selectedUpgrade.id)} className="mt-3 border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Equipar {selectedUpgrade.nombre}</button>}
+                  </section>}
                   {unit.mejoras.map((upgrade) => {
                     const upgradeCard = cards.find((item) => item.id === upgrade.carta_id);
                     const iconUrl = upgradeCard ? getCardIconUrl(upgradeCard) : `/iconos/mejoras/${getUpgradeCategorySlug(upgrade.tipo_mejora)}.png`;
@@ -728,7 +790,6 @@ export default function ListsPage() {
                     </div>;
                   })}
                   {disallowedEquipped.map((upgrade) => <p key={`disallowed-${upgrade.carta_id}`} className="ml-10 mt-2 text-xs text-amber-200">Aviso: «{upgrade.nombre}» ya equipada no está en las mejoras permitidas actuales.</p>)}
-                  {totalSlots > unit.mejoras.length && <div className="ml-10 mt-3 flex flex-wrap gap-2"><select aria-label={`Mejora para ${unit.nombre}`} value={selectedUpgradeIds[unit.carta_id] ?? ""} onChange={(e) => setSelectedUpgradeIds({ ...selectedUpgradeIds, [unit.carta_id]: e.target.value })} className="min-w-[200px] flex-1 border border-[#a58b55]/30 bg-[#1a1915] px-3 py-2 text-sm"><option value="">Mejora compatible...</option>{compatible.map((upgrade) => <option key={upgrade.id} value={upgrade.id}>{upgrade.nombre} · {String(upgrade.datos.tipo_mejora)} · {upgrade.puntos} pt</option>)}</select><button type="button" onClick={() => addUpgrade(index)} disabled={!compatible.length} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875] disabled:opacity-50">Equipar</button></div>}
                   {selectedUpgrade && <div className="ml-10 mt-3 flex items-start gap-3 border border-[#a58b55]/20 bg-[#1a1915] p-3">
                     {selectedUpgrade.imagen_url
                       ? <CardImageViewer key={selectedUpgrade.id} frontUrl={selectedUpgrade.imagen_url} backUrl={typeof selectedUpgrade.datos.reverso_url === "string" ? selectedUpgrade.datos.reverso_url : null} cardName={selectedUpgrade.nombre} cardType={selectedUpgrade.tipo_carta} cardData={selectedUpgrade.datos} className="h-24 w-auto max-w-full shrink-0" />

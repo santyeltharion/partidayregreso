@@ -19,10 +19,12 @@ import {
   CARD_TYPES,
   type Card,
   type CardType,
+  type MandatoryEquipment,
   type Army,
   type ListContent,
   type UnitWeapon,
   getCardIconUrl,
+  getMandatoryEquipment,
   getUpgradeCategorySlug,
   getUpgradeSlotChanges,
   getUpgradeSlotCounts,
@@ -94,7 +96,7 @@ function serializeUnitWeapons(value: unknown) {
         ? `${weapon.alcance_min}-${weapon.alcance_max}`
         : weapon.alcance_original ?? "",
       dados: Object.values(weapon.dados).some(Boolean) || weapon.dados_original == null
-        ? `blanco:${weapon.dados.blanco}; rojo:${weapon.dados.rojo}; negro:${weapon.dados.negro}`
+        ? `blanco:${weapon.dados.blanco}; negro:${weapon.dados.negro}; rojo:${weapon.dados.rojo}`
         : weapon.dados_original,
       reglas: weapon.reglas.trim() || null,
     }));
@@ -148,9 +150,9 @@ function UnitWeaponsEditor({ title, value, onChange }: { title: string; value: u
           <legend className="text-sm text-[#c8bea9]">Dados</legend>
           <div className="mt-2 grid gap-3 sm:grid-cols-3">
             {([
-              { color: "blanco", plural: "blancos" },
-              { color: "rojo", plural: "rojos" },
-              { color: "negro", plural: "negros" },
+                    { color: "blanco", plural: "blancos" },
+                    { color: "negro", plural: "negros" },
+                    { color: "rojo", plural: "rojos" },
             ] as const).map(({ color, plural }) => <div key={color} role="group" aria-label={`Dados ${plural}`} title={`Dados ${plural}`} className="flex items-center gap-2 border border-[#a58b55]/20 px-2 py-2">
               <DieMarker color={color} decorative />
               <button type="button" aria-label={`Quitar un dado ${plural}`} onClick={() => updateWeaponDice(index, color, Math.max(0, weapon.dados[color] - 1))} className="h-8 w-8 border border-[#a58b55]/30 text-[#d5b875]">−</button>
@@ -457,6 +459,66 @@ function SearchableCardMultiSelect({
         {missingIds.length > 0 && <p className="mt-2 px-3 text-xs text-amber-200">{missingIds.length} referencia(s) seleccionada(s) ya no están disponibles; se conservarán en el JSONB.</p>}
       </div>}
     </div>
+  );
+}
+
+function MandatoryEquipmentEditor({ value, cards, onChange }: {
+  value: MandatoryEquipment | null;
+  cards: Card[];
+  onChange: (requirement: MandatoryEquipment | null) => void;
+}) {
+  const groupName = useId();
+  const slots = [
+    ...UPGRADE_CATEGORIES,
+    ...(value?.modo === "ranura" ? value.valores.filter((slug) => !UPGRADE_CATEGORIES.some((slot) => slot.slug === slug)).map((slug) => ({ slug, label: slug.replaceAll("-", " ") })) : []),
+  ];
+
+  function setMode(modo: MandatoryEquipment["modo"]) {
+    onChange({ modo, valores: [] });
+  }
+
+  function toggleSlot(slug: string) {
+    if (value?.modo !== "ranura") return;
+    const valores = value.valores.includes(slug)
+      ? value.valores.filter((item) => item !== slug)
+      : [...value.valores, slug];
+    onChange({ modo: "ranura", valores });
+  }
+
+  return (
+    <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
+      <h3 className="font-serif text-lg text-[#d5b875]">Equipo obligatorio</h3>
+      <p className="text-xs text-[#817967]">Selecciona un modo. Los requisitos de las mejoras equipadas también se aplican a la unidad.</p>
+      <div role="radiogroup" aria-label="Modo de equipo obligatorio" className="grid gap-2 sm:grid-cols-2">
+        {([
+          ["mejora_concreta", "Mejora concreta"],
+          ["ranura", "Ranura"],
+        ] as const).map(([modo, label]) => <label key={modo} className="flex items-center gap-2 border border-[#a58b55]/25 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
+          <input type="radio" name={`mandatory-equipment-mode-${groupName}`} checked={value?.modo === modo} onChange={() => setMode(modo)} />
+          {label}
+        </label>)}
+      </div>
+      {value?.modo === "mejora_concreta" && <SearchableCardMultiSelect
+        cards={cards}
+        selectedIds={value.valores}
+        onChange={(valores) => onChange({ modo: "mejora_concreta", valores })}
+        label="Mejoras obligatorias"
+        description="La unidad debe llevar equipadas todas las mejoras seleccionadas."
+        searchPlaceholder="Buscar mejora obligatoria..."
+        emptyLabel="Selecciona las mejoras requeridas"
+        clearLabel="Quitar todas las mejoras obligatorias"
+      />}
+      {value?.modo === "ranura" && <fieldset className="space-y-2">
+        <legend className="text-sm text-[#c8bea9]">Ranuras que deben estar cubiertas</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {slots.map(({ slug, label }) => <label key={slug} className="flex items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-2 text-sm text-[#c8bea9]">
+            <FallbackIcon src={`/iconos/mejoras/${slug}.png`} fallback={label.slice(0, 1)} className="h-9 w-9" />
+            <span className="min-w-0 flex-1">{label}</span>
+            <input type="checkbox" checked={value.valores.includes(slug)} onChange={() => toggleSlot(slug)} />
+          </label>)}
+        </div>
+      </fieldset>}
+    </section>
   );
 }
 
@@ -798,6 +860,7 @@ function emptyCardData(type: CardType) {
     data.es_comandante_campo = false;
     data.solitario = false;
     data.mejoras_permitidas = [];
+    data.equipo_obligatorio = null;
   }
   if (type === "mejora") {
     data.cambios_ranuras = {};
@@ -811,6 +874,7 @@ function emptyCardData(type: CardType) {
     data.palabras_clave_que_pierde = [];
     data.reserva_ataque = [];
     data.descartable = false;
+    data.equipo_obligatorio = null;
   }
   if (type === "mando") {
     data.reglas_especiales = [];
@@ -949,6 +1013,7 @@ export function CardsTab({ supabase }: Props) {
   const unitCards = useMemo(() => cards.filter((card) => card.tipo_carta === "unidad" && card.id !== editingId), [cards, editingId]);
   const conflictCards = useMemo(() => cards.filter((card) => card.id !== editingId), [cards, editingId]);
   const upgradeCards = useMemo(() => cards.filter((card) => card.tipo_carta === "mejora"), [cards]);
+  const mandatoryUpgradeCards = upgradeCards.filter((card) => card.id !== editingId);
   const improvementRelationCards = useMemo(
     () => cards.filter((card) => (card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && card.id !== editingId),
     [cards, editingId],
@@ -1086,6 +1151,8 @@ export function CardsTab({ supabase }: Props) {
         ? form.datos.mejoras_permitidas.filter((value): value is string => typeof value === "string")
         : [];
       parsed.palabras_clave = keywordValues;
+      const mandatoryEquipment = getMandatoryEquipment({ equipo_obligatorio: form.datos.equipo_obligatorio });
+      parsed.equipo_obligatorio = mandatoryEquipment?.valores.length ? mandatoryEquipment : null;
       if (Array.isArray(form.datos.reglas_especiales)) {
         parsed.reglas_especiales = [...new Set(specialRuleIds)];
       }
@@ -1107,6 +1174,8 @@ export function CardsTab({ supabase }: Props) {
       parsed.palabras_clave = improvementKeywordChanges.added;
       parsed.reserva_ataque = serializeUnitWeapons(form.datos.reserva_ataque);
       parsed.descartable = form.datos.descartable === true;
+      const mandatoryEquipment = getMandatoryEquipment({ equipo_obligatorio: form.datos.equipo_obligatorio });
+      parsed.equipo_obligatorio = mandatoryEquipment?.valores.length ? mandatoryEquipment : null;
     }
     if (form.tipo_carta === "mando") {
       parsed.icono_url = typeof form.datos.icono_url === "string" && form.datos.icono_url.trim() ? form.datos.icono_url.trim() : null;
@@ -1326,6 +1395,11 @@ export function CardsTab({ supabase }: Props) {
               </section>
               <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />
               <KeywordPicker values={keywordValues} onChange={(values) => updateDataValue("palabras_clave", values)} />
+              <MandatoryEquipmentEditor
+                value={getMandatoryEquipment(form.datos)}
+                cards={mandatoryUpgradeCards}
+                onChange={(value) => updateDataValue("equipo_obligatorio", value)}
+              />
               <section className="border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Reglas de unidad</h3>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -1349,6 +1423,11 @@ export function CardsTab({ supabase }: Props) {
             </>}
             {form.tipo_carta === "mando" && <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />}
             {form.tipo_carta === "mejora" && <>
+              <MandatoryEquipmentEditor
+                value={getMandatoryEquipment(form.datos)}
+                cards={mandatoryUpgradeCards}
+                onChange={(value) => updateDataValue("equipo_obligatorio", value)}
+              />
               <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />
               <KeywordPicker
                 title="Palabras clave que añade"

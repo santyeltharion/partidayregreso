@@ -3,8 +3,8 @@ import type { WeaponDice } from "@/lib/game-data";
 
 const colors = [
   { color: "blanco", label: "Dados blancos" },
-  { color: "rojo", label: "Dados rojos" },
   { color: "negro", label: "Dados negros" },
+  { color: "rojo", label: "Dados rojos" },
 ] as const;
 
 export function WeaponDiceSummary({ dice }: { dice: WeaponDice }) {

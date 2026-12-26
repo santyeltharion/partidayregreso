@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardEscortList } from "@/components/card-escort-list";
 import { AttackReserveSummary } from "@/components/attack-reserve-summary";
+import { MandatoryEquipmentSummary } from "@/components/mandatory-equipment-summary";
 import { FallbackIcon } from "@/components/fallback-icon";
 import { KeywordChips } from "@/components/keyword-chips";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
@@ -86,6 +87,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
               {card.tipo_carta === "unidad" && card.datos.solitario === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Solitario</p>}
               {card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
               <SpecialRulesSummary values={card.datos.reglas_especiales} />
+              <MandatoryEquipmentSummary data={card.datos} cards={cards} />
               {card.tipo_carta === "unidad" && weapons.length > 0 && <section>
                 <h3 className="font-serif text-lg text-[#d5b875]">Armas</h3>
                 <ul className="mt-2 space-y-3">{weapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-sm text-[#c8bea9]">
@@ -101,6 +103,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
                   <h4 className="text-sm text-[#e5d4ad]">{upgrade.nombre} · {upgrade.puntos} pt</h4>
                   {upgrade.reglas_texto && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-[#aaa18e]">{upgrade.reglas_texto}</p>}
                   <SpecialRulesSummary values={upgrade.datos.reglas_especiales} className="mt-2" />
+                  <MandatoryEquipmentSummary data={upgrade.datos} cards={cards} className="mt-2" />
                   <AttackReserveSummary value={upgrade.datos.reserva_ataque} className="mt-2" />
                   <UpgradeKeywordChanges data={upgrade.datos} className="mt-2" />
                   {upgrade.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}

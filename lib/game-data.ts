@@ -85,6 +85,7 @@ export type CardData = Record<string, unknown> & {
   reglas_especiales?: unknown;
   reserva_ataque?: unknown;
   descartable?: boolean;
+  equipo_obligatorio?: MandatoryEquipment | null;
 };
 
 const legacyBackTextKeys = ["reverso_texto", "texto_reverso", "reglas_reverso", "reverso_reglas"] as const;
@@ -139,6 +140,21 @@ function numberValue(value: unknown) {
 export function getUpgradeCategorySlug(value: string) {
   const slug = slugify(value);
   return UPGRADE_CATEGORIES.find((category) => category.slug === slug || slugify(category.label) === slug)?.slug ?? slug;
+}
+
+export type MandatoryEquipment =
+  | { modo: "mejora_concreta"; valores: string[] }
+  | { modo: "ranura"; valores: string[] };
+
+export function getMandatoryEquipment(data: Record<string, unknown>): MandatoryEquipment | null {
+  const saved = data.equipo_obligatorio;
+  if (!isRecord(saved) || (saved.modo !== "mejora_concreta" && saved.modo !== "ranura") || !Array.isArray(saved.valores)) {
+    return null;
+  }
+  const values = [...new Set(saved.valores.filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
+    .map((value) => saved.modo === "ranura" ? getUpgradeCategorySlug(value) : value.trim())
+    .filter(Boolean))];
+  return { modo: saved.modo, valores: values };
 }
 
 function parseWeaponDice(value: unknown): WeaponDice {
