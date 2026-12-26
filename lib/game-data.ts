@@ -275,6 +275,62 @@ export type ListContent = {
   notas?: string;
 };
 
+export type MatchPhase = "preparacion" | "mazo_batalla" | "en_curso";
+export type MatchRow = {
+  id: string;
+  codigo_invitacion: string;
+  creador_id: string;
+  fase: MatchPhase;
+  mazo_estado: Record<string, unknown>;
+  created_at: string;
+};
+export type MatchParticipant = {
+  partida_id: string;
+  jugador_id: string;
+  asiento: 1 | 2;
+  lista_id: string | null;
+  puntos_snapshot: number | null;
+};
+export type BattleDeckSlot = {
+  posicion: number;
+  carta_id: string | null;
+  estado: string;
+  retirado_por?: string;
+};
+export type BattleDeckTurn = { jugador_id: string; ronda: 1 | 2 };
+export type BattleDeckState = {
+  version: number;
+  jugador_con_menos_puntos: string;
+  cartas: BattleDeckSlot[];
+  fila: BattleDeckSlot[];
+  descartadas: BattleDeckSlot[];
+  turnos: BattleDeckTurn[];
+  indice_turno: number;
+  acciones: Array<{ jugador_id: string; ronda: 1 | 2; accion: "pasar" | "quitar_izquierda" }>;
+  catalogo_conectado: boolean;
+};
+export type OpponentListUnit = {
+  carta_id: string;
+  nombre: string;
+  categoria: string;
+  puntos: number;
+  mejoras: Array<{ carta_id: string; nombre: string; tipo_mejora: string; puntos: number }>;
+};
+export type OpponentArmy = {
+  id: string;
+  nombre: string;
+  modo: string;
+  faccion: string;
+  limite_puntos: number;
+  contenido: { unidades: OpponentListUnit[] };
+};
+export type MatchOpponent = {
+  jugador_id: string;
+  asiento: 1 | 2;
+  puntos_snapshot: number | null;
+  lista: OpponentArmy | null;
+} | null;
+
 export const CARD_TYPE_LABELS: Record<CardType, string> = {
   unidad: "Unidad",
   mejora: "Mejora",

@@ -23,12 +23,30 @@ const sections = [
   },
   {
     number: "04",
+    name: "Partida",
+    description: "Prepara una partida compartida con otro jugador.",
+    href: "/partida",
+  },
+  {
+    number: "05",
+    name: "Torneo",
+    description: "Consulta la base de futuras herramientas de torneo.",
+    href: "/torneo",
+  },
+  {
+    number: "06",
+    name: "Perfil",
+    description: "Accede a tu cuenta y conserva tus listas.",
+    href: "/perfil",
+  },
+  {
+    number: "07",
     name: "Blog",
     description: "Historias, novedades y consejos de la comunidad.",
     href: "/blog",
   },
   {
-    number: "05",
+    number: "08",
     name: "Administración",
     description: "Gestiona ejércitos, cartas y publicaciones.",
     href: "/admin",
@@ -54,10 +72,13 @@ export default function Home() {
             />
           </Link>
 
-          <div className="flex gap-5 text-sm text-[#c8bea9] md:gap-8">
+          <div className="flex flex-wrap gap-4 text-sm text-[#c8bea9] md:gap-6">
             <Link href="/ejercitos">Ejércitos</Link>
             <Link href="/cartas">Cartas</Link>
             <Link href="/listas">Listas</Link>
+            <Link href="/partida">Partida</Link>
+            <Link href="/torneo">Torneo</Link>
+            <Link href="/perfil">Perfil</Link>
             <Link href="/blog">Blog</Link>
             <Link href="/admin">Admin</Link>
           </div>

@@ -5,6 +5,9 @@ const links = [
   { href: "/ejercitos", label: "Ejércitos" },
   { href: "/cartas", label: "Cartas" },
   { href: "/listas", label: "Listas" },
+  { href: "/partida", label: "Partida" },
+  { href: "/torneo", label: "Torneo" },
+  { href: "/perfil", label: "Perfil" },
   { href: "/blog", label: "Blog" },
 ];
 

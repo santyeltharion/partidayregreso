@@ -1,0 +1,408 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { SiteShell } from "@/components/site-shell";
+import type {
+  ArmyEntry,
+  BattleDeckState,
+  MatchOpponent,
+  MatchParticipant,
+  MatchPhase,
+  MatchRow,
+  OpponentListUnit,
+  OpponentArmy,
+} from "@/lib/game-data";
+import { getSupabaseClient } from "@/lib/supabase";
+
+type SavedArmy = {
+  id: string;
+  nombre: string;
+  modo: string;
+  faccion: string;
+  limite_puntos: number;
+  contenido: { unidades: ArmyEntry[] };
+};
+type DisplayMatch = MatchRow & { mazo_estado: Record<string, unknown> };
+const inputClass = "mt-2 w-full border border-[#a58b55]/40 bg-[#11110f] px-3 py-3 text-[#eee6d5] outline-none focus:border-[#d5b875]";
+const buttonClass = "border border-[#a58b55]/40 px-4 py-2 text-sm text-[#d5b875] transition hover:border-[#d5b875] disabled:cursor-not-allowed disabled:opacity-40";
+
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : "Ha ocurrido un error inesperado.";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getOpponentArmy(value: unknown): MatchOpponent {
+  if (!isRecord(value) || typeof value.jugador_id !== "string") return null;
+  let list: OpponentArmy | null = null;
+  if (isRecord(value.lista) &&
+      typeof value.lista.id === "string" &&
+      typeof value.lista.nombre === "string" &&
+      typeof value.lista.modo === "string" &&
+      typeof value.lista.faccion === "string" &&
+      typeof value.lista.limite_puntos === "number") {
+    const rawContent = isRecord(value.lista.contenido) ? value.lista.contenido : {};
+    const units: OpponentListUnit[] = (Array.isArray(rawContent.unidades) ? rawContent.unidades : [])
+      .filter(isRecord)
+      .map((unit) => ({
+        carta_id: typeof unit.carta_id === "string" ? unit.carta_id : "",
+        nombre: typeof unit.nombre === "string" ? unit.nombre : "Unidad",
+        categoria: typeof unit.categoria === "string" ? unit.categoria : "—",
+        puntos: typeof unit.puntos === "number" && Number.isFinite(unit.puntos) ? unit.puntos : 0,
+        mejoras: (Array.isArray(unit.mejoras) ? unit.mejoras : [])
+          .filter(isRecord)
+          .map((upgrade) => ({
+            carta_id: typeof upgrade.carta_id === "string" ? upgrade.carta_id : "",
+            nombre: typeof upgrade.nombre === "string" ? upgrade.nombre : "Mejora",
+            tipo_mejora: typeof upgrade.tipo_mejora === "string" ? upgrade.tipo_mejora : "",
+            puntos: typeof upgrade.puntos === "number" && Number.isFinite(upgrade.puntos) ? upgrade.puntos : 0,
+          })),
+      }));
+    list = {
+      id: value.lista.id,
+      nombre: value.lista.nombre,
+      modo: value.lista.modo,
+      faccion: value.lista.faccion,
+      limite_puntos: value.lista.limite_puntos,
+      contenido: { unidades: units },
+    };
+  }
+  return {
+    jugador_id: value.jugador_id,
+    asiento: value.asiento === 2 ? 2 : 1,
+    puntos_snapshot: typeof value.puntos_snapshot === "number" ? value.puntos_snapshot : null,
+    lista: list,
+  };
+}
+
+function getBattleState(value: Record<string, unknown>): Partial<BattleDeckState> {
+  return value as Partial<BattleDeckState>;
+}
+
+function phaseLabel(phase: MatchPhase) {
+  if (phase === "mazo_batalla") return "Preparación del mazo";
+  if (phase === "en_curso") return "En curso";
+  return "Preparación";
+}
+
+export default function MatchPage() {
+  const [{ supabase, configurationError }] = useState(() => {
+    try {
+      return { supabase: getSupabaseClient(), configurationError: "" };
+    } catch (error) {
+      return { supabase: null, configurationError: messageOf(error) };
+    }
+  });
+  const [userId, setUserId] = useState("");
+  const [lists, setLists] = useState<SavedArmy[]>([]);
+  const [matches, setMatches] = useState<DisplayMatch[]>([]);
+  const [participants, setParticipants] = useState<MatchParticipant[]>([]);
+  const [selectedMatchId, setSelectedMatchId] = useState("");
+  const [opponentResult, setOpponentResult] = useState<{ matchId: string; opponent: MatchOpponent } | null>(null);
+  const [inviteCode, setInviteCode] = useState("");
+  const [loading, setLoading] = useState(Boolean(supabase));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    setError("");
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw new Error(`No se pudo comprobar la sesión: ${sessionError.message}`);
+      let ownerId = sessionData.session?.user.id;
+      if (!ownerId) {
+        const { data, error: anonymousError } = await supabase.auth.signInAnonymously();
+        if (anonymousError) throw new Error(`No se pudo iniciar una sesión para las partidas: ${anonymousError.message}`);
+        ownerId = data.user?.id;
+      }
+      if (!ownerId) throw new Error("Supabase no devolvió un usuario para esta sesión.");
+      const [listResult, matchResult, participantResult] = await Promise.all([
+        supabase.from("ejercitos")
+          .select("id,nombre,modo,faccion,limite_puntos,contenido")
+          .eq("user_id", ownerId)
+          .order("created_at", { ascending: false }),
+        supabase.from("partidas")
+          .select("id,codigo_invitacion,creador_id,fase,mazo_estado,created_at")
+          .order("created_at", { ascending: false }),
+        supabase.from("partida_participantes")
+          .select("partida_id,jugador_id,asiento,lista_id,puntos_snapshot")
+          .eq("jugador_id", ownerId),
+      ]);
+      if (listResult.error) throw new Error(`No se pudieron cargar tus listas: ${listResult.error.message}`);
+      if (matchResult.error) throw new Error(`No se pudieron cargar las partidas: ${matchResult.error.message}`);
+      if (participantResult.error) throw new Error(`No se pudieron cargar tus partidas: ${participantResult.error.message}`);
+
+      setUserId(ownerId);
+      setLists((listResult.data ?? []) as SavedArmy[]);
+      setMatches((matchResult.data ?? []) as DisplayMatch[]);
+      setParticipants((participantResult.data ?? []) as MatchParticipant[]);
+    } catch (loadError) {
+      setError(messageOf(loadError));
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    void Promise.resolve().then(load);
+  }, [load]);
+
+  useEffect(() => {
+    if (!supabase || loading) return;
+    const interval = window.setInterval(() => { void load(); }, 8000);
+    return () => window.clearInterval(interval);
+  }, [load, loading, supabase]);
+
+  useEffect(() => {
+    if (!supabase || !selectedMatchId) return;
+    let active = true;
+    void Promise.resolve().then(async () => {
+      const { data, error: opponentError } = await supabase.rpc("obtener_partida_rival", { p_partida_id: selectedMatchId });
+      if (!active) return;
+      if (opponentError) setError(`No se pudo consultar la lista del rival: ${opponentError.message}`);
+      else setOpponentResult({ matchId: selectedMatchId, opponent: getOpponentArmy(data) });
+    });
+    return () => { active = false; };
+  }, [selectedMatchId, supabase, matches]);
+
+  const selectedMatch = matches.find((match) => match.id === selectedMatchId) ?? null;
+  const opponent = opponentResult?.matchId === selectedMatchId ? opponentResult.opponent : null;
+  const myParticipation = participants.find((participant) =>
+    participant.partida_id === selectedMatchId && participant.jugador_id === userId,
+  ) ?? null;
+  const myList = lists.find((list) => list.id === myParticipation?.lista_id) ?? null;
+  const battleState = selectedMatch ? getBattleState(selectedMatch.mazo_estado) : {};
+  const battleRow = Array.isArray(battleState.fila) ? battleState.fila : [];
+  const turns = Array.isArray(battleState.turnos) ? battleState.turnos : [];
+  const currentTurnIndex = typeof battleState.indice_turno === "number" ? battleState.indice_turno : 0;
+  const currentTurn = turns[currentTurnIndex];
+  const isMyTurn = isRecord(currentTurn) && currentTurn.jugador_id === userId;
+  const turnRound = isRecord(currentTurn) && typeof currentTurn.ronda === "number" ? currentTurn.ronda : null;
+  const canStart = Boolean(
+    selectedMatch?.fase === "preparacion" &&
+    myParticipation?.lista_id &&
+    opponent?.lista?.id,
+  );
+  const ownArmyChoices = useMemo(() => lists.map((list) => ({
+    id: list.id,
+    label: `${list.nombre} · ${list.faccion} · ${list.modo} · ${list.limite_puntos} pt`,
+  })), [lists]);
+
+  async function createMatch() {
+    if (!supabase) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { data, error: createError } = await supabase.rpc("crear_partida");
+      if (createError) throw new Error(createError.message);
+      const created = Array.isArray(data) ? data[0] : data;
+      if (!isRecord(created) || typeof created.id !== "string") throw new Error("Supabase no devolvió la partida creada.");
+      setSelectedMatchId(created.id);
+      setNotice(`Partida creada. Comparte este código con tu rival: ${String(created.codigo_invitacion ?? "")}`);
+      await load();
+    } catch (createError) {
+      setError(`No se pudo crear la partida: ${messageOf(createError)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function joinMatch() {
+    if (!supabase) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { data, error: joinError } = await supabase.rpc("unirse_partida", { p_codigo: inviteCode.trim() });
+      if (joinError) throw new Error(joinError.message);
+      if (typeof data !== "string") throw new Error("Supabase no devolvió la partida a la que te uniste.");
+      setSelectedMatchId(data);
+      setInviteCode("");
+      setNotice("Te uniste a la partida.");
+      await load();
+    } catch (joinError) {
+      setError(`No se pudo unir a la partida: ${messageOf(joinError)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function chooseList(listId: string) {
+    if (!supabase || !selectedMatch || !userId || !myParticipation) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { error: updateError } = await supabase.from("partida_participantes")
+        .update({ lista_id: listId || null })
+        .eq("partida_id", selectedMatch.id)
+        .eq("jugador_id", userId)
+        .select("partida_id")
+        .single();
+      if (updateError) throw new Error(updateError.message);
+      setNotice(listId ? "Tu lista quedó asociada a esta partida." : "Se quitó tu lista de la partida.");
+      await load();
+    } catch (updateError) {
+      setError(`No se pudo actualizar tu lista: ${messageOf(updateError)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startMatch() {
+    if (!supabase || !selectedMatch) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { error: startError } = await supabase.rpc("iniciar_partida", { p_partida_id: selectedMatch.id });
+      if (startError) throw new Error(startError.message);
+      setNotice("Mazo de batalla inicializado con 12 espacios. El catálogo real de cartas se conectará en una iteración posterior.");
+      await load();
+    } catch (startError) {
+      setError(`No se pudo empezar la partida: ${messageOf(startError)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function takeTurnAction(action: "pasar" | "quitar_izquierda") {
+    if (!supabase || !selectedMatch) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { error: actionError } = await supabase.rpc("accion_mazo_partida", {
+        p_partida_id: selectedMatch.id,
+        p_accion: action,
+      });
+      if (actionError) throw new Error(actionError.message);
+      await load();
+    } catch (actionError) {
+      setError(`No se pudo actualizar el turno: ${messageOf(actionError)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SiteShell>
+      <main className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
+        <p className="text-xs uppercase tracking-[0.3em] text-[#b69a61]">Juega con otra persona</p>
+        <h1 className="mt-3 font-serif text-4xl text-[#f0dfb8]">Partida compartida</h1>
+        <p className="mt-3 max-w-3xl text-[#aaa18e]">Crea una partida y comparte el código de invitación, o únete a la partida de tu rival.</p>
+        {(error || configurationError) && <p role="alert" className="mt-6 border border-red-400/40 bg-red-950/30 px-4 py-3 text-red-200">{error || configurationError}</p>}
+        {notice && <p role="status" className="mt-6 border border-green-500/30 bg-green-950/20 px-4 py-3 text-green-200">{notice}</p>}
+        {loading ? <p className="mt-8 text-[#aaa18e]">Cargando partidas y listas...</p> : (
+          <div className="mt-7 grid items-start gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
+            <div className="space-y-6">
+              <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
+                <h2 className="font-serif text-2xl text-[#e5d4ad]">Partida y rival</h2>
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  <label className="text-sm text-[#c8bea9]">Mis partidas
+                    <select value={selectedMatchId} onChange={(event) => setSelectedMatchId(event.target.value)} className={inputClass}>
+                      <option value="">Selecciona una partida</option>
+                      {matches.map((match) => <option key={match.id} value={match.id}>{phaseLabel(match.fase)} · {match.codigo_invitacion.slice(0, 8)}</option>)}
+                    </select>
+                  </label>
+                  <div className="flex items-end">
+                    <button type="button" disabled={busy} onClick={() => void createMatch()} className={buttonClass}>Crear partida</button>
+                  </div>
+                </div>
+                <div className="mt-5 flex flex-wrap items-end gap-3 border-t border-[#a58b55]/20 pt-5">
+                  <label className="min-w-[220px] flex-1 text-sm text-[#c8bea9]">Código de invitación del rival
+                    <input value={inviteCode} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} className={inputClass} autoComplete="off" />
+                  </label>
+                  <button type="button" disabled={busy || !inviteCode.trim()} onClick={() => void joinMatch()} className={buttonClass}>Unirse</button>
+                </div>
+                {selectedMatch && <div className="mt-5 border-t border-[#a58b55]/20 pt-4 text-sm text-[#c8bea9]">
+                  <p>Estado: <strong className="text-[#e2c47e]">{phaseLabel(selectedMatch.fase)}</strong></p>
+                  <p className="mt-1">Código para invitar al rival: <strong className="select-all font-mono text-[#e2c47e]">{selectedMatch.codigo_invitacion}</strong></p>
+                </div>}
+              </section>
+
+              {selectedMatch && <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
+                <h2 className="font-serif text-2xl text-[#e5d4ad]">Tu lista</h2>
+                <label className="mt-4 block text-sm text-[#c8bea9]">Lista guardada
+                  <select value={myParticipation?.lista_id ?? ""} disabled={busy || selectedMatch.fase !== "preparacion"} onChange={(event) => void chooseList(event.target.value)} className={inputClass}>
+                    <option value="">Selecciona una lista guardada</option>
+                    {ownArmyChoices.map((army) => <option key={army.id} value={army.id}>{army.label}</option>)}
+                  </select>
+                </label>
+                {!lists.length && <p className="mt-3 text-sm text-[#aaa18e]">Aún no tienes listas guardadas. <Link href="/listas" className="text-[#d5b875] underline">Crea una lista</Link> y vuelve aquí.</p>}
+                {myList && <p className="mt-3 text-sm text-[#c8bea9]">Puntos snapshot: <strong className="text-[#e2c47e]">{myParticipation?.puntos_snapshot ?? 0}</strong></p>}
+                {selectedMatch.fase === "preparacion" && <button type="button" disabled={busy || !canStart} onClick={() => void startMatch()} className={`${buttonClass} mt-5 bg-[#c5a96b] font-semibold text-[#11110f]`}>
+                  Empezar
+                </button>}
+                {!canStart && selectedMatch.fase === "preparacion" && <p className="mt-3 text-xs text-[#817967]">Ambos jugadores deben unirse y elegir una lista para empezar.</p>}
+              </section>}
+
+              {selectedMatch && (selectedMatch.fase === "mazo_batalla" || selectedMatch.fase === "en_curso") && <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
+                <h2 className="font-serif text-2xl text-[#e5d4ad]">Mazo de batalla</h2>
+                <p className="mt-2 text-sm text-[#aaa18e]">Estructura inicial de 12 cartas pendiente de conectar al catálogo real.</p>
+                {battleState.jugador_con_menos_puntos && <p className="mt-2 text-sm text-[#c8bea9]">Empieza el jugador con menos puntos: <span className="font-mono text-xs text-[#d5b875]">{String(battleState.jugador_con_menos_puntos).slice(0, 8)}</span></p>}
+                <div className="mt-4 overflow-x-auto pb-2">
+                  <div className="flex min-w-max gap-2" aria-label="Fila de cartas del mazo de batalla">
+                    {battleRow.map((slot, index) => {
+                      const position = isRecord(slot) && typeof slot.posicion === "number" ? slot.posicion : index + 1;
+                      return <div key={`${position}-${index}`} className={`flex h-28 w-20 flex-col items-center justify-center border ${index === 0 ? "border-[#d5b875] bg-[#29261f]" : "border-[#a58b55]/25 bg-[#11110f]"}`}>
+                        <span className="text-xs text-[#a58b55]">#{position}</span>
+                        <span className="mt-2 px-2 text-center text-xs text-[#817967]">Carta futura</span>
+                      </div>;
+                    })}
+                    {!battleRow.length && <p className="border border-[#a58b55]/25 px-4 py-8 text-sm text-[#817967]">La fila está vacía.</p>}
+                  </div>
+                </div>
+                {selectedMatch.fase === "mazo_batalla" && <>
+                  {isMyTurn && <p className="mt-3 text-sm text-[#e2c47e]">Tu turno · Ronda {turnRound}</p>}
+                  {!isMyTurn && isRecord(currentTurn) && <p className="mt-3 text-sm text-[#aaa18e]">Esperando al rival · Ronda {turnRound}</p>}
+                  {isMyTurn && <div className="mt-4 flex flex-wrap gap-3">
+                    <button type="button" disabled={busy} onClick={() => void takeTurnAction("pasar")} className={buttonClass}>Pasar</button>
+                    <button type="button" disabled={busy || battleRow.length === 0} onClick={() => void takeTurnAction("quitar_izquierda")} className={buttonClass}>Quitar carta de la izquierda</button>
+                  </div>}
+                  <p className="mt-4 text-xs text-[#817967]">Turnos completados: {currentTurnIndex} / {turns.length || 4}</p>
+                </>}
+                {selectedMatch.fase === "en_curso" && <p className="mt-4 border border-green-500/30 bg-green-950/20 px-3 py-2 text-sm text-green-200">Se completaron las dos rondas de preparación por jugador. El flujo de juego queda listo para continuar.</p>}
+              </section>}
+            </div>
+
+            <aside className="border border-[#a58b55]/35 bg-[#1a1915] p-5 xl:sticky xl:top-5">
+              <p className="text-xs uppercase tracking-[0.25em] text-[#b69a61]">Vista compartida</p>
+              <h2 className="mt-2 font-serif text-2xl text-[#e5d4ad]">Lista del rival</h2>
+              {!selectedMatch && <p className="mt-4 text-sm text-[#aaa18e]">Crea o selecciona una partida para ver la lista que comparta tu rival.</p>}
+              {selectedMatch && !opponent && <p className="mt-4 text-sm text-[#aaa18e]">Esperando a que se una el rival con el código de invitación.</p>}
+              {opponent && !opponent.lista && <p className="mt-4 text-sm text-[#aaa18e]">El rival se unió. Su lista aparecerá aquí cuando la seleccione.</p>}
+              {opponent?.lista && <div className="mt-4 space-y-4">
+                <div className="border-b border-[#a58b55]/20 pb-3 text-sm text-[#c8bea9]">
+                  <p>Jugador {opponent.asiento}</p>
+                  <h3 className="mt-1 font-serif text-xl text-[#e2c47e]">{opponent.lista.nombre}</h3>
+                  <p className="mt-1">{opponent.lista.faccion} · {opponent.lista.modo} · {opponent.puntos_snapshot ?? 0} / {opponent.lista.limite_puntos} pt</p>
+                </div>
+                <ul className="space-y-3">
+                  {opponent.lista.contenido.unidades.map((unit, index) => <li key={`${unit.carta_id}-${index}`} className="border border-[#a58b55]/20 bg-[#11110f] p-3">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <h4 className="text-sm text-[#e5d4ad]">{unit.nombre}</h4>
+                      <span className="whitespace-nowrap text-xs text-[#d5b875]">{unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0)} pt</span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#817967]">{unit.categoria}</p>
+                    {unit.mejoras.length > 0 && <ul className="mt-2 space-y-1 border-t border-[#a58b55]/15 pt-2 text-xs text-[#aaa18e]">
+                      {unit.mejoras.map((upgrade) => <li key={upgrade.carta_id}>↳ {upgrade.nombre} · {upgrade.tipo_mejora}</li>)}
+                    </ul>}
+                  </li>)}
+                  {!opponent.lista.contenido.unidades.length && <li className="text-sm text-[#817967]">La lista no tiene unidades.</li>}
+                </ul>
+                <p className="border-t border-[#a58b55]/20 pt-3 text-xs text-[#817967]">Las cartas de mando del rival no se solicitan ni se envían a esta vista.</p>
+              </div>}
+            </aside>
+          </div>
+        )}
+      </main>
+    </SiteShell>
+  );
+}
