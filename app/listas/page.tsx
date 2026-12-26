@@ -6,6 +6,7 @@ import { DieMarker } from "@/components/die-marker";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardDetailsDialog } from "@/components/card-details-dialog";
 import { CardEscortList } from "@/components/card-escort-list";
+import { AttackReserveSummary } from "@/components/attack-reserve-summary";
 import { FallbackIcon } from "@/components/fallback-icon";
 import { KeywordChips } from "@/components/keyword-chips";
 import { SiteShell } from "@/components/site-shell";
@@ -30,7 +31,9 @@ import {
   UPGRADE_CATEGORIES,
 } from "@/lib/game-data";
 import { getCardsPermissionHint, getSupabaseClient } from "@/lib/supabase";
+import { getEffectiveKeywords } from "@/lib/keywords";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
+import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 
 type Mode = "escaramuza" | "batalla";
 type ArmyRow = { id: string; user_id: string; nombre: string; modo: string; faccion: string; limite_puntos: number; contenido: ListContent; created_at: string };
@@ -680,6 +683,10 @@ export default function ListsPage() {
                   ? unit.mejoras.filter((upgrade) => !permittedIds.includes(upgrade.carta_id))
                   : [];
                 const selectedUpgrade = cards.find((item) => item.id === selectedUpgradeIds[unit.carta_id] && item.tipo_carta === "mejora");
+                const equippedUpgradeCards = unit.mejoras
+                  .map((upgrade) => cards.find((item) => item.id === upgrade.carta_id && item.tipo_carta === "mejora"))
+                  .filter((upgrade): upgrade is Card => Boolean(upgrade));
+                const effectiveKeywords = card ? getEffectiveKeywords(card.datos.palabras_clave, equippedUpgradeCards.map((upgrade) => upgrade.datos)) : [];
                 const unitTotal = unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
                 const portraitUrl = card ? getUnitPortraitUrl(card) : null;
                 const weapons = card ? parseUnitWeapons(card.datos.armas) : [];
@@ -687,7 +694,7 @@ export default function ListsPage() {
                 const defenseIncrement = typeof card?.datos.incrementos_defensa === "string" ? card.datos.incrementos_defensa : "";
                 const defenseDie = getDefenseDieColor(card?.datos.tipo_dado_defensa);
                 return <li key={`${unit.carta_id}-${index}`} className="border border-[#a58b55]/20 bg-[#11110f] p-4">
-                  <div><div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!card} onClick={() => card && openCardDetails(card, unit.mejoras.map((upgrade) => upgrade.carta_id))} className="flex min-w-[220px] flex-1 items-center gap-3 text-left disabled:cursor-default">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<span className="min-w-0"><span className="block text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</span>{card?.datos.solitario === true && <span className="mt-2 inline-flex border border-[#a58b55]/35 px-2 py-1 text-[10px] uppercase tracking-wide text-[#e2c47e]">Solitario</span>}</span></button><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>{card && <KeywordChips values={card.datos.palabras_clave} className="ml-15 mt-2" />}</div>
+                  <div><div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!card} onClick={() => card && openCardDetails(card, unit.mejoras.map((upgrade) => upgrade.carta_id))} className="flex min-w-[220px] flex-1 items-center gap-3 text-left disabled:cursor-default">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<span className="min-w-0"><span className="block text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</span>{card?.datos.solitario === true && <span className="mt-2 inline-flex border border-[#a58b55]/35 px-2 py-1 text-[10px] uppercase tracking-wide text-[#e2c47e]">Solitario</span>}</span></button><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>{card && <KeywordChips values={effectiveKeywords} className="ml-15 mt-2" />}</div>
                   {card && <CardEscortList values={card.datos.sequito} cards={cards} className="ml-15 mt-3" />}
                   <div className="ml-15 mt-2 flex flex-wrap items-center gap-3 text-xs text-[#aaa18e]">
                     <span className="inline-flex items-center gap-2"><DieMarker color={defenseDie} shape="cuadrado" decorative />Defensa: {defenseDie === "rojo" ? "Rojo" : "Blanco"}</span>
@@ -708,6 +715,9 @@ export default function ListsPage() {
                       <FallbackIcon src={iconUrl} fallback={upgrade.nombre.slice(0, 1)} className="h-9 w-9" />
                       <div className="min-w-0 flex-1">
                         <span>↳ {upgrade.nombre} ({upgrade.tipo_mejora}, {upgrade.puntos} pt)</span>
+                        {upgradeCard && <UpgradeKeywordChanges data={upgradeCard.datos} className="mt-2" />}
+                        {upgradeCard && <AttackReserveSummary value={upgradeCard.datos.reserva_ataque} className="mt-2" />}
+                        {upgradeCard?.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}
                         {upgradeCard && <UpgradeSlotSummary data={upgradeCard.datos} className="mt-1" />}
                         {upgradeCard?.datos.aliados_conveniencia === true && <p className="mt-1 text-xs text-[#d5b875]">Aliados de conveniencia</p>}
                         {upgradeCard?.datos.es_comandante_campo === true && <p className="mt-1 text-xs text-[#d5b875]">Comandante de campo</p>}
@@ -725,7 +735,9 @@ export default function ListsPage() {
                       : <FallbackIcon src={getCardIconUrl(selectedUpgrade)} fallback={selectedUpgrade.nombre.slice(0, 1)} className="h-16 w-16" />}
                     <div className="min-w-0 flex-1">
                       <span className="text-sm text-[#c8bea9]">Vista de mejora: {selectedUpgrade.nombre}</span>
-                      <KeywordChips values={selectedUpgrade.datos.palabras_clave} className="mt-2" />
+                      <UpgradeKeywordChanges data={selectedUpgrade.datos} className="mt-2" />
+                      <AttackReserveSummary value={selectedUpgrade.datos.reserva_ataque} className="mt-2" />
+                      {selectedUpgrade.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}
                       <UpgradeSlotSummary data={selectedUpgrade.datos} className="mt-2" />
                       <CardEscortList values={selectedUpgrade.datos.sequito} cards={cards} className="mt-2" />
                       <CardEscortList values={selectedUpgrade.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />

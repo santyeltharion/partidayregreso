@@ -106,3 +106,34 @@ export function normalizeKeywordValues(value: unknown) {
 
   return normalizedValues;
 }
+
+function keywordKey(value: string) {
+  return getKeywordId(value) ?? value.trim().toLocaleLowerCase();
+}
+
+export function getUpgradeKeywordChanges(data: Record<string, unknown>) {
+  const added = normalizeKeywordValues(
+    Object.hasOwn(data, "palabras_clave_que_anade")
+      ? data.palabras_clave_que_anade
+      : data.palabras_clave,
+  );
+  const addedKeys = new Set(added.map(keywordKey));
+  const lost = normalizeKeywordValues(data.palabras_clave_que_pierde)
+    .filter((value) => !addedKeys.has(keywordKey(value)));
+  return { added, lost };
+}
+
+export function getEffectiveKeywords(baseValues: unknown, upgrades: Record<string, unknown>[]) {
+  const added = normalizeKeywordValues(baseValues);
+  const lostKeys = new Set<string>();
+  const result = new Map(added.map((value) => [keywordKey(value), value]));
+
+  for (const upgrade of upgrades) {
+    const changes = getUpgradeKeywordChanges(upgrade);
+    for (const value of changes.added) result.set(keywordKey(value), value);
+    for (const value of changes.lost) lostKeys.add(keywordKey(value));
+  }
+
+  for (const key of lostKeys) result.delete(key);
+  return [...result.values()];
+}

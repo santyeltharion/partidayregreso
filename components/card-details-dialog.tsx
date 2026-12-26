@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardEscortList } from "@/components/card-escort-list";
+import { AttackReserveSummary } from "@/components/attack-reserve-summary";
 import { FallbackIcon } from "@/components/fallback-icon";
 import { KeywordChips } from "@/components/keyword-chips";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
+import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import { getCardIconUrl, getLegacyCardBackText, hasCardBack, parseUnitWeapons, type Card } from "@/lib/game-data";
@@ -99,10 +101,15 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
                   <h4 className="text-sm text-[#e5d4ad]">{upgrade.nombre} · {upgrade.puntos} pt</h4>
                   {upgrade.reglas_texto && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-[#aaa18e]">{upgrade.reglas_texto}</p>}
                   <SpecialRulesSummary values={upgrade.datos.reglas_especiales} className="mt-2" />
+                  <AttackReserveSummary value={upgrade.datos.reserva_ataque} className="mt-2" />
+                  <UpgradeKeywordChanges data={upgrade.datos} className="mt-2" />
+                  {upgrade.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}
                 </div>)}
               </section>}
               <CardEscortList values={card.datos.sequito} cards={cards} />
               {card.tipo_carta === "mejora" && <>
+                <AttackReserveSummary value={card.datos.reserva_ataque} />
+                {card.datos.descartable === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Descartable</p>}
                 <UpgradeSlotSummary data={card.datos} />
                 <div className="flex flex-wrap gap-2 text-xs">
                   {card.datos.aliados_conveniencia === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Aliados de conveniencia</span>}
@@ -110,7 +117,9 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
                 </div>
                 <CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" />
               </>}
-              <KeywordChips values={card.datos.palabras_clave} />
+              {card.tipo_carta === "mejora"
+                ? <UpgradeKeywordChanges data={card.datos} />
+                : <KeywordChips values={card.datos.palabras_clave} />}
             </>}
           </div>
         </div>

@@ -75,7 +75,16 @@ export type Card = {
   puntos: number;
   imagen_url: string | null;
   reglas_texto: string | null;
-  datos: Record<string, unknown>;
+  datos: CardData;
+};
+
+export type CardData = Record<string, unknown> & {
+  palabras_clave?: unknown;
+  palabras_clave_que_anade?: unknown;
+  palabras_clave_que_pierde?: unknown;
+  reglas_especiales?: unknown;
+  reserva_ataque?: unknown;
+  descartable?: boolean;
 };
 
 const legacyBackTextKeys = ["reverso_texto", "texto_reverso", "reglas_reverso", "reverso_reglas"] as const;

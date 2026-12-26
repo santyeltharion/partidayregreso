@@ -5,13 +5,15 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardEscortList } from "@/components/card-escort-list";
+import { AttackReserveSummary } from "@/components/attack-reserve-summary";
 import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
+import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { DieMarker } from "@/components/die-marker";
 import { FallbackIcon } from "@/components/fallback-icon";
 import { KeywordChips } from "@/components/keyword-chips";
 import { SPECIAL_RULES, type SpecialRule } from "@/lib/special-rules";
-import { getKeywordId, KEYWORDS, normalizeKeywordValues } from "@/lib/keywords";
+import { getKeywordId, getUpgradeKeywordChanges, KEYWORDS, normalizeKeywordValues } from "@/lib/keywords";
 import {
   CARD_TYPE_LABELS,
   CARD_TYPES,
@@ -522,7 +524,7 @@ function SpecialRulesPicker({ selectedIds, onChange, title = "Reglas especiales"
   );
 }
 
-function KeywordPicker({ values, onChange }: { values: string[]; onChange: (values: string[]) => void }) {
+function KeywordPicker({ values, onChange, title = "Palabras clave" }: { values: string[]; onChange: (values: string[]) => void; title?: string }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const searchId = useId();
@@ -544,7 +546,7 @@ function KeywordPicker({ values, onChange }: { values: string[]; onChange: (valu
     <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="font-serif text-lg text-[#d5b875]">Palabras clave</h3>
+          <h3 className="font-serif text-lg text-[#d5b875]">{title}</h3>
           <p className="text-xs text-[#817967]">Seleccionadas: {selectedValues.length}</p>
         </div>
         <button type="button" aria-expanded={open} onClick={() => setOpen((currentlyOpen) => !currentlyOpen)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">
@@ -804,6 +806,11 @@ function emptyCardData(type: CardType) {
     data.es_comandante_campo = false;
     data.sequito = [];
     data.icono_url = "";
+    data.reglas_especiales = [];
+    data.palabras_clave_que_anade = [];
+    data.palabras_clave_que_pierde = [];
+    data.reserva_ataque = [];
+    data.descartable = false;
   }
   if (type === "mando") {
     data.reglas_especiales = [];
@@ -897,6 +904,10 @@ export function CardsTab({ supabase }: Props) {
     if (type === "mejora") {
       datos.icono_url = typeof card.datos.icono_url === "string" ? card.datos.icono_url : "";
       datos.cambios_ranuras = getUpgradeSlotChanges(card.datos);
+      datos.reserva_ataque = parseUnitWeapons(card.datos.reserva_ataque);
+      const keywordChanges = getUpgradeKeywordChanges(card.datos);
+      datos.palabras_clave_que_anade = keywordChanges.added;
+      datos.palabras_clave_que_pierde = keywordChanges.lost;
     }
     if (type === "mando") {
       datos.icono_url = typeof card.datos.icono_url === "string" ? card.datos.icono_url : "";
@@ -970,6 +981,7 @@ export function CardsTab({ supabase }: Props) {
       .map((slug) => ({ slug, label: slug.replaceAll("-", " ") })),
   ];
   const keywordValues = normalizeKeywordValues(form.datos.palabras_clave);
+  const improvementKeywordChanges = getUpgradeKeywordChanges(form.datos);
   const savedCardIconUrl = typeof form.datos.icono_url === "string" ? form.datos.icono_url : "";
   const savedBackImageUrl = typeof form.datos.reverso_url === "string" ? form.datos.reverso_url : "";
   const improvementType = typeof form.datos.tipo_mejora === "string" ? form.datos.tipo_mejora : "";
@@ -1089,6 +1101,12 @@ export function CardsTab({ supabase }: Props) {
       parsed.incompatible_con = incompatibleCardIds;
       parsed.es_comandante_campo = form.datos.es_comandante_campo === true;
       parsed.sequito = entourageIds;
+      parsed.reglas_especiales = [...new Set(specialRuleIds)];
+      parsed.palabras_clave_que_anade = improvementKeywordChanges.added;
+      parsed.palabras_clave_que_pierde = improvementKeywordChanges.lost;
+      parsed.palabras_clave = improvementKeywordChanges.added;
+      parsed.reserva_ataque = serializeUnitWeapons(form.datos.reserva_ataque);
+      parsed.descartable = form.datos.descartable === true;
     }
     if (form.tipo_carta === "mando") {
       parsed.icono_url = typeof form.datos.icono_url === "string" && form.datos.icono_url.trim() ? form.datos.icono_url.trim() : null;
@@ -1331,6 +1349,32 @@ export function CardsTab({ supabase }: Props) {
             </>}
             {form.tipo_carta === "mando" && <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />}
             {form.tipo_carta === "mejora" && <>
+              <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />
+              <KeywordPicker
+                title="Palabras clave que añade"
+                values={improvementKeywordChanges.added}
+                onChange={(values) => {
+                  const selectedKeys = new Set(values.map((value) => getKeywordId(value) ?? value.toLocaleLowerCase()));
+                  updateDataValue("palabras_clave_que_anade", values);
+                  updateDataValue("palabras_clave", values);
+                  updateDataValue("palabras_clave_que_pierde", improvementKeywordChanges.lost.filter((value) => !selectedKeys.has(getKeywordId(value) ?? value.toLocaleLowerCase())));
+                }}
+              />
+              <KeywordPicker
+                title="Palabras clave que pierde"
+                values={improvementKeywordChanges.lost}
+                onChange={(values) => {
+                  const selectedKeys = new Set(values.map((value) => getKeywordId(value) ?? value.toLocaleLowerCase()));
+                  updateDataValue("palabras_clave_que_pierde", values);
+                  updateDataValue("palabras_clave_que_anade", improvementKeywordChanges.added.filter((value) => !selectedKeys.has(getKeywordId(value) ?? value.toLocaleLowerCase())));
+                  updateDataValue("palabras_clave", improvementKeywordChanges.added.filter((value) => !selectedKeys.has(getKeywordId(value) ?? value.toLocaleLowerCase())));
+                }}
+              />
+              <UnitWeaponsEditor title="Reserva de ataque" value={form.datos.reserva_ataque} onChange={(weapons) => updateDataValue("reserva_ataque", weapons)} />
+              <label className="flex items-center justify-between gap-3 border border-[#a58b55]/20 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
+                <span>Descartable</span>
+                <input type="checkbox" checked={form.datos.descartable === true} onChange={(event) => updateDataValue("descartable", event.target.checked)} />
+              </label>
               <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Reglas de mejora</h3>
                 <label className="flex items-center justify-between gap-3 border border-[#a58b55]/20 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
@@ -1392,7 +1436,7 @@ export function CardsTab({ supabase }: Props) {
             {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !cardIcon && card.tipo_carta !== "mando" && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
             {(cardIcon || card.tipo_carta === "mando") && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
-            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"}{card.tipo_carta !== "mando" && ` · ${card.puntos} pt`}</p><KeywordChips values={card.datos.palabras_clave} className="mt-2" />{card.tipo_carta === "mando" && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]} · {card.faccion ? factions.find((f) => f.slug === card.faccion)?.nombre ?? card.faccion : "Común"}{card.tipo_carta !== "mando" && ` · ${card.puntos} pt`}</p>{card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-2" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}{(card.tipo_carta === "mando" || card.tipo_carta === "mejora") && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><AttackReserveSummary value={card.datos.reserva_ataque} className="mt-2" />{card.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}<UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>
         <Status error={error} success={success} />
