@@ -450,6 +450,23 @@ export function getUpgradeSlotChanges(data: Record<string, unknown>) {
   return changes;
 }
 
+export function getEffectiveUpgradeSlotCounts(
+  unitData: Record<string, unknown>,
+  equippedUpgradeData: Record<string, unknown>[],
+) {
+  const counts = getUpgradeSlotCounts(unitData);
+  const changes: Record<string, number> = {};
+  for (const data of equippedUpgradeData) {
+    for (const [slug, change] of Object.entries(getUpgradeSlotChanges(data))) {
+      changes[slug] = (changes[slug] ?? 0) + change;
+    }
+  }
+  for (const [slug, change] of Object.entries(changes)) {
+    counts[slug] = Math.max(0, (counts[slug] ?? 0) + change);
+  }
+  return counts;
+}
+
 export const LIST_LIMITS: Record<
   "escaramuza" | "batalla",
   Record<Category, { min: number; max: number }>
