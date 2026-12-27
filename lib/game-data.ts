@@ -79,6 +79,8 @@ export type Card = {
 };
 
 export type CardData = Record<string, unknown> & {
+  comandante_asociado?: unknown;
+  comandante_asociado_id?: unknown;
   max_copias?: unknown;
   palabras_clave?: unknown;
   palabras_clave_que_anade?: unknown;
@@ -261,6 +263,45 @@ export function getUnitMaxCopies(card: Pick<Card, "es_unica" | "nombre" | "datos
   if (!card.es_unica && !card.nombre.includes("*")) return null;
   const savedLimit = Number(card.datos.max_copias);
   return Number.isFinite(savedLimit) && savedLimit >= 1 ? Math.floor(savedLimit) : 1;
+}
+
+export function isCommanderUnit(card: Card) {
+  if (card.tipo_carta !== "unidad") return false;
+  return ["categoria", "rango", "rango_unidad"].some((key) => {
+    const value = card.datos[key];
+    return typeof value === "string" && slugify(value) === "comandante";
+  });
+}
+
+export function getAssociatedCommanderCard(
+  data: Record<string, unknown>,
+  commanders: Card[],
+  preferredFaction?: string | null,
+) {
+  const savedId = typeof data.comandante_asociado_id === "string"
+    ? data.comandante_asociado_id.trim()
+    : "";
+  const legacyValue = typeof data.comandante_asociado === "string"
+    ? data.comandante_asociado.trim()
+    : "";
+  const commanderId = savedId || legacyValue;
+  const byId = commanders.find((commander) => commander.id === commanderId);
+  if (byId) return byId;
+  if (!legacyValue) return null;
+
+  const normalizedName = slugify(legacyValue);
+  const matchingCommanders = commanders.filter((commander) => slugify(commander.nombre) === normalizedName);
+  return matchingCommanders.find((commander) => commander.faccion === preferredFaction) ?? matchingCommanders[0] ?? null;
+}
+
+export function getAssociatedCommanderLabel(
+  data: Record<string, unknown>,
+  commanders: Card[],
+  preferredFaction?: string | null,
+) {
+  const commander = getAssociatedCommanderCard(data, commanders, preferredFaction);
+  if (commander) return commander.nombre;
+  return typeof data.comandante_asociado === "string" ? data.comandante_asociado.trim() : "";
 }
 
 export function getDefenseDieColor(value: unknown): DefenseDieColor {

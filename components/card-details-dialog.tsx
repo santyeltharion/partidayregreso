@@ -11,7 +11,7 @@ import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
-import { getCardIconUrl, getLegacyCardBackText, getUnitMaxCopies, getWeaponRangeLabel, hasCardBack, parseUnitWeapons, type Card } from "@/lib/game-data";
+import { getAssociatedCommanderLabel, getCardIconUrl, getLegacyCardBackText, getUnitMaxCopies, getWeaponRangeLabel, hasCardBack, isCommanderUnit, parseUnitWeapons, type Card } from "@/lib/game-data";
 import { SPECIAL_RULES } from "@/lib/special-rules";
 
 export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onClose }: {
@@ -41,6 +41,9 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
     : [];
   const legacyBackText = getLegacyCardBackText(card.datos);
   const cardIconUrl = card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? getCardIconUrl(card) : null;
+  const associatedCommander = card.tipo_carta === "mando"
+    ? getAssociatedCommanderLabel(card.datos, cards.filter(isCommanderUnit), card.faccion)
+    : "";
 
   return (
     <div role="presentation" onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
@@ -62,6 +65,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
           <div className="space-y-4">
             {!card.imagen_url && !reverseImageUrl && hasCardBack(card.datos) && <button type="button" aria-pressed={showBack} onClick={() => setFlippedCardId(showBack ? null : card.id)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">{showBack ? "Ver anverso" : "Ver reverso"}</button>}
             {card.tipo_carta === "mando" ? card.es_unica && <p className="text-sm text-[#d5b875]">Única</p> : <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null ? ` · Máximo ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}` : card.es_unica ? " · Única" : ""}</p>}
+            {associatedCommander && <p className="text-sm text-[#d5b875]">Comandante asociado: {associatedCommander}</p>}
             {showBack ? <>
               <section className="space-y-3">
                 <h3 className="font-serif text-lg text-[#d5b875]">Parte trasera</h3>

@@ -24,6 +24,7 @@ import {
   type ListContent,
   type UnitWeapon,
   getCardIconUrl,
+  getAssociatedCommanderCard,
   getMandatoryEquipment,
   getUpgradeCategorySlug,
   getUpgradeSlotChanges,
@@ -31,6 +32,7 @@ import {
   getDefenseDieColor,
   getUnitPortraitUrl,
   getUnitMaxCopies,
+  isCommanderUnit,
   hasCardBack,
   parseUnitWeapons,
   slugify,
@@ -987,6 +989,17 @@ export function CardsTab({ supabase }: Props) {
     }
     if (type === "mando") {
       datos.icono_url = typeof card.datos.icono_url === "string" ? card.datos.icono_url : "";
+      const associatedCommander = getAssociatedCommanderCard(
+        card.datos,
+        cards.filter(isCommanderUnit),
+        card.faccion,
+      );
+      if (associatedCommander) {
+        datos.comandante_asociado_id = associatedCommander.id;
+        datos.comandante_asociado = associatedCommander.nombre;
+      } else if (typeof datos.comandante_asociado_id !== "string") {
+        datos.comandante_asociado_id = "";
+      }
     }
     if (type === "unidad" || type === "mejora") datos.tiene_reverso = hasCardBack(card.datos);
     if (type === "mejora" && typeof datos.tipo_mejora === "string") {
@@ -1004,7 +1017,7 @@ export function CardsTab({ supabase }: Props) {
     chooseBackImagePreview(null);
     setError("");
     setSuccess("");
-  }, [chooseBackImagePreview, chooseCardIconPreview, chooseImagePreview]);
+  }, [cards, chooseBackImagePreview, chooseCardIconPreview, chooseImagePreview]);
 
   useEffect(() => {
     if (!cardsLoaded) return;
@@ -1023,6 +1036,7 @@ export function CardsTab({ supabase }: Props) {
     `${card.nombre} ${card.tipo_carta} ${card.faccion ?? ""}`.toLowerCase().includes(query.toLowerCase()),
   ), [cards, query]);
   const unitCards = useMemo(() => cards.filter((card) => card.tipo_carta === "unidad" && card.id !== editingId), [cards, editingId]);
+  const commanderCards = useMemo(() => cards.filter(isCommanderUnit), [cards]);
   const conflictCards = useMemo(() => cards.filter((card) => card.id !== editingId), [cards, editingId]);
   const upgradeCards = useMemo(() => cards.filter((card) => card.tipo_carta === "mejora"), [cards]);
   const mandatoryUpgradeCards = upgradeCards.filter((card) => card.id !== editingId);
@@ -1206,6 +1220,11 @@ export function CardsTab({ supabase }: Props) {
     if (form.tipo_carta === "mando") {
       parsed.icono_url = typeof form.datos.icono_url === "string" && form.datos.icono_url.trim() ? form.datos.icono_url.trim() : null;
       parsed.reglas_especiales = [...new Set(specialRuleIds)];
+      const associatedCommanderId = typeof form.datos.comandante_asociado_id === "string"
+        ? form.datos.comandante_asociado_id.trim()
+        : "";
+      if (associatedCommanderId) parsed.comandante_asociado_id = associatedCommanderId;
+      else delete parsed.comandante_asociado_id;
     }
     if (form.tipo_carta === "unidad" || form.tipo_carta === "mejora") {
       if (form.datos.tiene_reverso === true) {
@@ -1401,7 +1420,32 @@ export function CardsTab({ supabase }: Props) {
               </div>
             ) : field.key === "tipo_mejora" ? (
               <div key={field.key} className="text-sm text-[#c8bea9]"><span>{field.label}</span><UpgradeTypeDropdown value={String(form.datos.tipo_mejora ?? "")} onChange={(value) => updateField(field, value)} /></div>
-            ) : <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{typeof form.datos[field.key] === "string" && String(form.datos[field.key]).length > 0 && !field.options?.includes(String(form.datos[field.key])) && <option value={String(form.datos[field.key])}>Mantener valor existente: {String(form.datos[field.key])}</option>}{field.options?.map((option) => <option key={option} value={option}>{option || "Vacío"}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
+            ) : field.key === "comandante_asociado" ? (() => {
+              const associatedCommander = getAssociatedCommanderCard(form.datos, commanderCards, form.faccion);
+              const savedCommanderId = typeof form.datos.comandante_asociado_id === "string" ? form.datos.comandante_asociado_id : "";
+              const savedCommanderName = typeof form.datos.comandante_asociado === "string" ? form.datos.comandante_asociado : "";
+              const legacyValue = !associatedCommander && (savedCommanderName || savedCommanderId)
+                ? `legacy:${savedCommanderId || savedCommanderName}`
+                : "";
+              const selectedValue = associatedCommander?.id ?? legacyValue;
+              return <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}
+                <select value={selectedValue} onChange={(event) => {
+                  const commander = commanderCards.find((candidate) => candidate.id === event.target.value);
+                  if (commander) {
+                    updateDataValue("comandante_asociado_id", commander.id);
+                    updateDataValue("comandante_asociado", commander.nombre);
+                  } else if (!event.target.value) {
+                    updateDataValue("comandante_asociado_id", "");
+                    updateDataValue("comandante_asociado", "");
+                  }
+                }} className={fieldClass}>
+                  <option value="">Ninguno / Genérico</option>
+                  {legacyValue && <option value={legacyValue}>Mantener valor actual: {savedCommanderName || `ID ${savedCommanderId}`}</option>}
+                  {commanderCards.map((commander) => <option key={commander.id} value={commander.id}>{commander.nombre}{commander.faccion ? ` · ${factions.find((faction) => faction.slug === commander.faccion)?.nombre ?? commander.faccion}` : ""}</option>)}
+                </select>
+                <span className="mt-1 block text-xs text-[#817967]">Solo aparecen unidades de categoría comandante. Los valores antiguos sin coincidencia se conservan hasta que elijas otro.</span>
+              </label>;
+            })() : <label key={field.key} className="block text-sm text-[#c8bea9]">{field.label}{field.kind === "boolean" ? <input type="checkbox" checked={Boolean(form.datos[field.key])} onChange={(e) => updateField(field, e.target.checked)} className="ml-3" /> : field.kind === "select" ? <select required={!field.optional} value={String(form.datos[field.key] ?? field.options?.[0] ?? "")} onChange={(e) => updateField(field, field.key === "prioridad" ? Number(e.target.value) : e.target.value)} className={fieldClass}>{typeof form.datos[field.key] === "string" && String(form.datos[field.key]).length > 0 && !field.options?.includes(String(form.datos[field.key])) && <option value={String(form.datos[field.key])}>Mantener valor existente: {String(form.datos[field.key])}</option>}{field.options?.map((option) => <option key={option} value={option}>{option || "Vacío"}</option>)}</select> : field.kind === "textarea" || field.kind === "list" || field.kind === "json" ? <textarea rows={field.kind === "json" ? 6 : 3} required={!field.optional && field.kind !== "list" && field.kind !== "json"} value={drafts[field.key] ?? dataText(field, form.datos[field.key])} onChange={(e) => setDrafts({ ...drafts, [field.key]: e.target.value })} className={fieldClass} placeholder={field.kind === "list" ? "Una entrada por línea" : field.kind === "json" ? "[]" : undefined} /> : <input type={field.kind} min={field.kind === "number" ? 0 : undefined} required={!field.optional} value={String(form.datos[field.key] ?? "")} onChange={(e) => updateField(field, field.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} className={fieldClass} />}</label>)}
             {form.tipo_carta === "unidad" && <>
               <section className="space-y-2 border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Dado de defensa</h3>

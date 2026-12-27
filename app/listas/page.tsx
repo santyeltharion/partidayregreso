@@ -14,6 +14,8 @@ import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import {
   CATEGORY_LABELS,
   CATEGORY_ICON_SLUGS,
+  getAssociatedCommanderCard,
+  getAssociatedCommanderLabel,
   getCardIconUrl,
   getEffectiveUpgradeSlotCounts,
   getMandatoryEquipment,
@@ -21,6 +23,7 @@ import {
   getDefenseDieColor,
   getUnitPortraitUrl,
   getUnitMaxCopies,
+  isCommanderUnit,
   getWeaponRangeLabel,
   LIST_LIMITS,
   parseUnitWeapons,
@@ -356,7 +359,19 @@ export default function ListsPage() {
   const objectiveChoices = scenarioChoices.filter((card) => ["mision", "condicion"].includes(slugify(String(card.datos.subtipo ?? ""))));
   const deploymentChoices = scenarioChoices.filter((card) => slugify(String(card.datos.subtipo ?? "")) === "despliegue");
   const upgradeChoices = cards.filter((card) => card.tipo_carta === "mejora");
-  const commandChoices = cards.filter((card) => card.tipo_carta === "mando" && (!card.faccion?.trim() || allowedFactionSlugs.includes(card.faccion.trim())));
+  const commanderCards = cards.filter(isCommanderUnit);
+  const listedCommanderIds = new Set(units.map((unit) => unit.carta_id).filter((cardId) => commanderCards.some((card) => card.id === cardId)));
+  const hasAssociatedCommander = (commandCard: Card) => {
+    const associatedCommander = getAssociatedCommanderCard(commandCard.datos, commanderCards, commandCard.faccion);
+    if (associatedCommander) return listedCommanderIds.has(associatedCommander.id);
+    const associatedName = getAssociatedCommanderLabel(commandCard.datos, commanderCards, commandCard.faccion);
+    return !associatedName;
+  };
+  const commandChoices = cards.filter((card) =>
+    card.tipo_carta === "mando" &&
+    (!card.faccion?.trim() || allowedFactionSlugs.includes(card.faccion.trim())) &&
+    hasAssociatedCommander(card),
+  );
   const selectedObjective = cards.find((card) => card.id === objectiveCardId);
   const selectedDeployment = cards.find((card) => card.id === deploymentCardId);
 
@@ -898,10 +913,16 @@ export default function ListsPage() {
               <div className="mt-4 grid gap-3 md:grid-cols-2">{deck.map((slot, index) => {
                 const eligible = commandChoices.filter((card) => Number(card.datos.prioridad) === slot.prioridad && (!card.es_unica && !card.nombre.includes("*") || !deck.some((other, otherIndex) => otherIndex !== index && other.carta_id === card.id)));
                 const selected = cards.find((card) => card.id === slot.carta_id);
+                const associatedCommanderLabel = selected?.tipo_carta === "mando" ? getAssociatedCommanderLabel(selected.datos, commanderCards, selected.faccion) : "";
+                const options = selected && !eligible.some((card) => card.id === selected.id) ? [selected, ...eligible] : eligible;
                 return <div key={index} className="border border-[#a58b55]/20 bg-[#11110f] p-3">
                   <label className="block text-sm text-[#c8bea9]">Prioridad {slot.prioridad} · ranura {deck.slice(0, index + 1).filter((item) => item.prioridad === slot.prioridad).length}
-                    <span className="mt-1 flex items-center gap-2">{selected && <FallbackIcon src={getCardIconUrl(selected)} fallback={selected.nombre.slice(0, 1)} className="h-10 w-10" />}{selected && armyIcon(armies.find((army) => army.slug === selected.faccion))}<select value={slot.carta_id} onChange={(e) => updateDeck(index, e.target.value)} className="min-w-0 flex-1 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2"><option value="">Selecciona carta de mando</option>{eligible.map((card) => <option key={card.id} value={card.id}>{card.nombre} · {String(card.datos.ambito ?? "")}</option>)}</select></span>
+                    <span className="mt-1 flex items-center gap-2">{selected && <FallbackIcon src={getCardIconUrl(selected)} fallback={selected.nombre.slice(0, 1)} className="h-10 w-10" />}{selected && armyIcon(armies.find((army) => army.slug === selected.faccion))}<select value={slot.carta_id} onChange={(e) => updateDeck(index, e.target.value)} className="min-w-0 flex-1 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2"><option value="">Selecciona carta de mando</option>{options.map((card) => {
+                      const commanderLabel = getAssociatedCommanderLabel(card.datos, commanderCards, card.faccion);
+                      return <option key={card.id} value={card.id}>{card.nombre} · {String(card.datos.ambito ?? "")}{commanderLabel ? ` · ${commanderLabel}` : ""}</option>;
+                    })}</select></span>
                   </label>
+                  {associatedCommanderLabel && <p className={`mt-2 text-xs ${selected && !hasAssociatedCommander(selected) ? "text-red-300" : "text-[#d5b875]"}`}>Comandante asociado: {associatedCommanderLabel}{selected && !hasAssociatedCommander(selected) ? " · no está incluido en la lista" : ""}</p>}
                   {selected && <button type="button" onClick={() => openCardDetails(selected)} className="mt-2 text-xs text-[#d5b875]">Ver detalles</button>}
                 </div>;
               })}</div>
