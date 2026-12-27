@@ -354,6 +354,8 @@ export type ListContent = {
   es_destacada?: boolean;
   unidades: ArmyEntry[];
   mazo_mando: Array<{ carta_id: string; nombre: string; prioridad: 1 | 2 | 3 | 4 }>;
+  carta_mando_base_id?: string;
+  carta_mando_base_nombre?: string;
   objetivo_id?: string;
   despliegue_id?: string;
   objetivos_ids?: string[];
