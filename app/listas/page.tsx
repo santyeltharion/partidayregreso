@@ -47,7 +47,8 @@ type ArmyRow = { id: string; user_id: string; nombre: string; modo: string; facc
 type CommandSlot = { carta_id: string; nombre: string; prioridad: 1 | 2 | 3 | 4 };
 type CardPickerState =
   | { mode: "upgrade"; unitIndex: number; upgradeType: string }
-  | { mode: "command"; slotIndex: number };
+  | { mode: "command"; slotIndex: number }
+  | { mode: "scenario"; subtype: "mision" | "despliegue" | "condicion" };
 type LocalBackup = {
   name: string;
   mode: Mode;
@@ -57,6 +58,9 @@ type LocalBackup = {
   deck: CommandSlot[];
   objectiveCardId: string;
   deploymentCardId: string;
+  objectiveCardIds?: string[];
+  deploymentCardIds?: string[];
+  conditionCardIds?: string[];
   notes: string;
   armyId: string | null;
 };
@@ -248,8 +252,9 @@ export default function ListsPage() {
   const [margin, setMargin] = useState(0);
   const [units, setUnits] = useState<ArmyEntry[]>([]);
   const [deck, setDeck] = useState<CommandSlot[]>(emptyDeck);
-  const [objectiveCardId, setObjectiveCardId] = useState("");
-  const [deploymentCardId, setDeploymentCardId] = useState("");
+  const [objectiveCardIds, setObjectiveCardIds] = useState<string[]>([]);
+  const [deploymentCardIds, setDeploymentCardIds] = useState<string[]>([]);
+  const [conditionCardIds, setConditionCardIds] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [showAllFactions, setShowAllFactions] = useState(false);
   const [factionPickerOpen, setFactionPickerOpen] = useState(false);
@@ -345,8 +350,11 @@ export default function ListsPage() {
             if (typeof backup.margin === "number") setMargin(Math.floor(Math.max(0, backup.margin)));
             if (Array.isArray(backup.units)) setUnits(backup.units as ArmyEntry[]);
             if (Array.isArray(backup.deck)) setDeck(backup.deck as CommandSlot[]);
-            if (typeof backup.objectiveCardId === "string") setObjectiveCardId(backup.objectiveCardId);
-            if (typeof backup.deploymentCardId === "string") setDeploymentCardId(backup.deploymentCardId);
+            if (Array.isArray(backup.objectiveCardIds)) setObjectiveCardIds(backup.objectiveCardIds.filter((value): value is string => typeof value === "string"));
+            else if (typeof backup.objectiveCardId === "string" && backup.objectiveCardId) setObjectiveCardIds([backup.objectiveCardId]);
+            if (Array.isArray(backup.deploymentCardIds)) setDeploymentCardIds(backup.deploymentCardIds.filter((value): value is string => typeof value === "string"));
+            else if (typeof backup.deploymentCardId === "string" && backup.deploymentCardId) setDeploymentCardIds([backup.deploymentCardId]);
+            if (Array.isArray(backup.conditionCardIds)) setConditionCardIds(backup.conditionCardIds.filter((value): value is string => typeof value === "string"));
             if (typeof backup.notes === "string") setNotes(backup.notes);
             if (typeof backup.armyId === "string" || backup.armyId === null) setArmyId(backup.armyId);
           }
@@ -362,13 +370,19 @@ export default function ListsPage() {
 
   useEffect(() => {
     if (!hydrated) return;
-    const backup: LocalBackup = { name, mode, factionSlug, margin, units, deck, objectiveCardId, deploymentCardId, notes, armyId };
+    const backup: LocalBackup = {
+      name, mode, factionSlug, margin, units, deck,
+      objectiveCardIds, deploymentCardIds, conditionCardIds,
+      objectiveCardId: objectiveCardIds[0] ?? "",
+      deploymentCardId: deploymentCardIds[0] ?? "",
+      notes, armyId,
+    };
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(backup));
     } catch {
       window.setTimeout(() => setError("No se pudo guardar el respaldo local. Comprueba el espacio disponible del navegador."), 0);
     }
-  }, [armyId, deck, deploymentCardId, factionSlug, hydrated, margin, mode, name, notes, objectiveCardId, units]);
+  }, [armyId, conditionCardIds, deck, deploymentCardIds, factionSlug, hydrated, margin, mode, name, notes, objectiveCardIds, units]);
 
   const totalPoints = useMemo(() => units.reduce((total, unit) => total + unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0), 0), [units]);
   const categoryCounts = useMemo(() => units.reduce<Record<Category, number>>((counts, unit) => {
@@ -409,15 +423,6 @@ export default function ListsPage() {
       card.nombre.toLocaleLowerCase().includes(unitSearch.trim().toLocaleLowerCase()),
     )
     : [];
-  const scenarioChoices = cards.filter((card) => {
-    if (card.tipo_carta !== "batalla_escaramuza") return false;
-    const cardMode = typeof card.datos.modo === "string" ? slugify(card.datos.modo) : "";
-    if (cardMode && cardMode !== "ambos" && cardMode !== mode) return false;
-    const cardFaction = card.faccion?.trim();
-    return !cardFaction || allowedFactionSlugs.includes(cardFaction) || showAllFactions;
-  });
-  const objectiveChoices = scenarioChoices.filter((card) => ["mision", "condicion"].includes(slugify(String(card.datos.subtipo ?? ""))));
-  const deploymentChoices = scenarioChoices.filter((card) => slugify(String(card.datos.subtipo ?? "")) === "despliegue");
   const upgradeChoices = cards.filter((card) => card.tipo_carta === "mejora");
   const commandCards = cards.filter((card) => card.tipo_carta === "mando");
   const commanderCards = cards.filter(isCommanderUnit);
@@ -431,8 +436,14 @@ export default function ListsPage() {
       : "";
     return !associatedName && !savedCommanderId;
   };
-  const selectedObjective = cards.find((card) => card.id === objectiveCardId);
-  const selectedDeployment = cards.find((card) => card.id === deploymentCardId);
+  const selectedObjectives = objectiveCardIds.map((id) => cards.find((card) => card.id === id)).filter((card): card is Card => Boolean(card));
+  const selectedDeployments = deploymentCardIds.map((id) => cards.find((card) => card.id === id)).filter((card): card is Card => Boolean(card));
+  const selectedConditions = conditionCardIds.map((id) => cards.find((card) => card.id === id)).filter((card): card is Card => Boolean(card));
+  const scenarioGroups: Array<{ title: string; cards: Card[]; ids: string[]; setIds: (ids: string[]) => void }> = [
+    { title: "Objetivos y misiones", cards: selectedObjectives, ids: objectiveCardIds, setIds: setObjectiveCardIds },
+    { title: "Despliegues", cards: selectedDeployments, ids: deploymentCardIds, setIds: setDeploymentCardIds },
+    { title: "Condiciones", cards: selectedConditions, ids: conditionCardIds, setIds: setConditionCardIds },
+  ];
 
   function openCardDetails(card: Card, equippedUpgradeIds: string[] = []) {
     setDetailCard(card);
@@ -518,6 +529,16 @@ export default function ListsPage() {
     const isUnique = commandCard.es_unica || commandCard.nombre.includes("*");
     if (isUnique && deck.some((other, otherIndex) => otherIndex !== slotIndex && other.carta_id === commandCard.id)) {
       return "Esta carta de mando única ya está seleccionada en otra ranura.";
+    }
+    return "";
+  }
+
+  function getScenarioUnavailableReason(card: Card) {
+    const cardMode = typeof card.datos.modo === "string" ? slugify(card.datos.modo) : "";
+    if (cardMode && cardMode !== "ambos" && cardMode !== mode) return `No disponible para el modo ${mode}.`;
+    const cardFaction = card.faccion?.trim();
+    if (!showAllFactions && cardFaction && !allowedFactionSlugs.includes(cardFaction)) {
+      return "No compatible con el ejército ni sus aliados.";
     }
     return "";
   }
@@ -648,8 +669,9 @@ export default function ListsPage() {
       "MAZO DE MANDO",
       ...deck.filter((slot) => slot.carta_id).map((slot) => `- Prioridad ${slot.prioridad}: ${slot.nombre}`),
       "",
-      `OBJETIVO: ${selectedObjective?.nombre ?? "Sin seleccionar"}`,
-      `DESPLIEGUE: ${selectedDeployment?.nombre ?? "Sin seleccionar"}`,
+      `OBJETIVOS: ${selectedObjectives.map((card) => card.nombre).join(", ") || "Sin seleccionar"}`,
+      `DESPLIEGUES: ${selectedDeployments.map((card) => card.nombre).join(", ") || "Sin seleccionar"}`,
+      `CONDICIONES: ${selectedConditions.map((card) => card.nombre).join(", ") || "Sin seleccionar"}`,
       notes ? `\nNotas: ${notes}` : "",
     ];
     return lines.join("\n");
@@ -701,8 +723,9 @@ export default function ListsPage() {
     const contenido: ListContent = {
       unidades: units,
       mazo_mando: deck,
-      ...(objectiveCardId ? { objetivo_id: objectiveCardId } : {}),
-      ...(deploymentCardId ? { despliegue_id: deploymentCardId } : {}),
+      ...(objectiveCardIds.length ? { objetivos_ids: objectiveCardIds, objetivo_id: objectiveCardIds[0] } : {}),
+      ...(deploymentCardIds.length ? { despliegues_ids: deploymentCardIds, despliegue_id: deploymentCardIds[0] } : {}),
+      ...(conditionCardIds.length ? { condiciones_ids: conditionCardIds } : {}),
       notas: notes,
       es_oficial: currentContent?.es_oficial,
       es_destacada: currentContent?.es_destacada,
@@ -735,8 +758,9 @@ export default function ListsPage() {
     setMargin(Math.floor(Math.max(0, row.limite_puntos - (row.modo === "escaramuza" ? 500 : 800))));
     setUnits(row.contenido.unidades);
     setDeck(row.contenido.mazo_mando);
-    setObjectiveCardId(row.contenido.objetivo_id ?? "");
-    setDeploymentCardId(row.contenido.despliegue_id ?? "");
+    setObjectiveCardIds(row.contenido.objetivos_ids ?? (row.contenido.objetivo_id ? [row.contenido.objetivo_id] : []));
+    setDeploymentCardIds(row.contenido.despliegues_ids ?? (row.contenido.despliegue_id ? [row.contenido.despliegue_id] : []));
+    setConditionCardIds(row.contenido.condiciones_ids ?? []);
     setNotes(row.contenido.notas ?? "");
     setArmyId(row.id);
     setError("");
@@ -764,8 +788,9 @@ export default function ListsPage() {
         setName(defaultName);
         setUnits([]);
         setDeck(emptyDeck());
-        setObjectiveCardId("");
-        setDeploymentCardId("");
+        setObjectiveCardIds([]);
+        setDeploymentCardIds([]);
+        setConditionCardIds([]);
         setNotes("");
         setNotice("Lista borrada de Supabase.");
         await loadData();
@@ -790,8 +815,11 @@ export default function ListsPage() {
       if (typeof backup.margin === "number") setMargin(Math.max(0, backup.margin));
       if (Array.isArray(backup.units)) setUnits(backup.units as ArmyEntry[]);
       if (Array.isArray(backup.deck)) setDeck(backup.deck as CommandSlot[]);
-      if (typeof backup.objectiveCardId === "string") setObjectiveCardId(backup.objectiveCardId);
-      if (typeof backup.deploymentCardId === "string") setDeploymentCardId(backup.deploymentCardId);
+      if (Array.isArray(backup.objectiveCardIds)) setObjectiveCardIds(backup.objectiveCardIds.filter((value): value is string => typeof value === "string"));
+      else if (typeof backup.objectiveCardId === "string") setObjectiveCardIds(backup.objectiveCardId ? [backup.objectiveCardId] : []);
+      if (Array.isArray(backup.deploymentCardIds)) setDeploymentCardIds(backup.deploymentCardIds.filter((value): value is string => typeof value === "string"));
+      else if (typeof backup.deploymentCardId === "string") setDeploymentCardIds(backup.deploymentCardId ? [backup.deploymentCardId] : []);
+      if (Array.isArray(backup.conditionCardIds)) setConditionCardIds(backup.conditionCardIds.filter((value): value is string => typeof value === "string"));
       if (typeof backup.notes === "string") setNotes(backup.notes);
       if (typeof backup.armyId === "string" || backup.armyId === null) setArmyId(backup.armyId);
       setNotice("Se restauró el respaldo local.");
@@ -838,6 +866,48 @@ export default function ListsPage() {
             return;
           }
           addUpgrade(unitIndex, upgrade.id);
+        }}
+        onClose={closeCardPicker}
+      />;
+    }
+
+    if (cardPicker.mode === "scenario") {
+      const { subtype } = cardPicker;
+      const selectedIds = subtype === "mision" ? objectiveCardIds : subtype === "despliegue" ? deploymentCardIds : conditionCardIds;
+      const matchingSubtypes = subtype === "mision" ? ["mision", "objetivo"] : [subtype];
+      const entries: FullCardPickerEntry[] = cards
+        .filter((card) =>
+          card.tipo_carta === "batalla_escaramuza" &&
+          matchingSubtypes.includes(slugify(String(card.datos.subtipo ?? ""))),
+        )
+        .map((card) => {
+          const selected = selectedIds.includes(card.id);
+          const reason = getScenarioUnavailableReason(card);
+          return { card, selected, reason, disabled: Boolean(reason) };
+        });
+      const title = subtype === "mision" ? "Objetivos y misiones" : subtype === "despliegue" ? "Despliegues" : "Condiciones";
+      return <FullCardPickerPanel
+        title={title}
+        description="Elige una o varias cartas compatibles con el modo y el ejército de la lista."
+        entries={entries}
+        cards={cards}
+        onSelect={(scenario) => {
+          if (selectedIds.includes(scenario.id)) {
+            const next = selectedIds.filter((id) => id !== scenario.id);
+            if (subtype === "mision") setObjectiveCardIds(next);
+            else if (subtype === "despliegue") setDeploymentCardIds(next);
+            else setConditionCardIds(next);
+            return;
+          }
+          const reason = getScenarioUnavailableReason(scenario);
+          if (reason) {
+            setNotice(reason);
+            return;
+          }
+          const next = [...selectedIds, scenario.id];
+          if (subtype === "mision") setObjectiveCardIds(next);
+          else if (subtype === "despliegue") setDeploymentCardIds(next);
+          else setConditionCardIds(next);
         }}
         onClose={closeCardPicker}
       />;
@@ -1057,32 +1127,32 @@ export default function ListsPage() {
             </section>
 
             <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
-              <h2 className="font-serif text-2xl text-[#e5d4ad]">Objetivo y despliegue</h2>
-              <p className="mt-2 text-sm text-[#817967]">Opcional · se filtran por modo de partida y ejército aliado.</p>
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <div>
-                  <label className="block text-sm text-[#c8bea9]">Objetivo / misión<select value={objectiveCardId} onChange={(event) => setObjectiveCardId(event.target.value)} className={inputClass}>
-                    <option value="">Sin objetivo</option>
-                    {selectedObjective && !objectiveChoices.some((card) => card.id === selectedObjective.id) && <option value={selectedObjective.id}>{selectedObjective.nombre} · guardado</option>}
-                    {objectiveChoices.map((card) => <option key={card.id} value={card.id}>{card.nombre}</option>)}
-                  </select></label>
-                  {selectedObjective && <div className="mt-3 flex items-start gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3">
-                    {selectedObjective.imagen_url && <CardImageViewer frontUrl={selectedObjective.imagen_url} cardName={selectedObjective.nombre} cardType={selectedObjective.tipo_carta} cardData={selectedObjective.datos} className="h-28 w-auto max-w-full shrink-0" />}
-                    <div className="min-w-0 flex-1"><p className="text-sm text-[#e5d4ad]">{selectedObjective.nombre}</p>{selectedObjective.reglas_texto && <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-[#aaa18e]">{selectedObjective.reglas_texto}</p>}<button type="button" onClick={() => openCardDetails(selectedObjective)} className="mt-2 text-xs text-[#d5b875]">Ver carta</button></div>
-                  </div>}
-                </div>
-                <div>
-                  <label className="block text-sm text-[#c8bea9]">Despliegue<select value={deploymentCardId} onChange={(event) => setDeploymentCardId(event.target.value)} className={inputClass}>
-                    <option value="">Sin despliegue</option>
-                    {selectedDeployment && !deploymentChoices.some((card) => card.id === selectedDeployment.id) && <option value={selectedDeployment.id}>{selectedDeployment.nombre} · guardado</option>}
-                    {deploymentChoices.map((card) => <option key={card.id} value={card.id}>{card.nombre}</option>)}
-                  </select></label>
-                  {selectedDeployment && <div className="mt-3 flex items-start gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3">
-                    {selectedDeployment.imagen_url && <CardImageViewer frontUrl={selectedDeployment.imagen_url} cardName={selectedDeployment.nombre} cardType={selectedDeployment.tipo_carta} cardData={selectedDeployment.datos} className="h-28 w-auto max-w-full shrink-0" />}
-                    <div className="min-w-0 flex-1"><p className="text-sm text-[#e5d4ad]">{selectedDeployment.nombre}</p>{selectedDeployment.reglas_texto && <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-[#aaa18e]">{selectedDeployment.reglas_texto}</p>}<button type="button" onClick={() => openCardDetails(selectedDeployment)} className="mt-2 text-xs text-[#d5b875]">Ver carta</button></div>
-                  </div>}
-                </div>
+              <h2 className="font-serif text-2xl text-[#e5d4ad]">Cartas de batalla</h2>
+              <p className="mt-2 text-sm text-[#817967]">Selecciona una o varias cartas de cada tipo. Se filtran por modo de partida y ejército aliado.</p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                {([
+                  ["mision", "+ Objetivo", "bg-[#24426e] hover:bg-[#31578d]"],
+                  ["despliegue", "+ Despliegue", "bg-[#7f2c2c] hover:bg-[#963b3b]"],
+                  ["condicion", "+ Condición", "bg-[#355e3b] hover:bg-[#44784c]"],
+                ] as const).map(([subtype, label, colorClass]) => <button
+                  key={subtype}
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={cardPicker?.mode === "scenario" && cardPicker.subtype === subtype}
+                  onClick={() => setCardPicker((current) => current?.mode === "scenario" && current.subtype === subtype ? null : { mode: "scenario", subtype })}
+                  className={`rounded-full px-5 py-3 text-sm font-semibold text-white transition ${colorClass}`}
+                >{label}</button>)}
               </div>
+              {scenarioGroups.map((group) => {
+                return <section key={group.title} className="mt-5">
+                  <h3 className="mb-2 text-sm font-semibold text-[#d5b875]">{group.title} ({group.cards.length})</h3>
+                  {group.cards.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{group.cards.map((scenario) => <article key={scenario.id} className="flex items-start gap-3 border border-[#a58b55]/25 bg-[#11110f] p-3">
+                    {scenario.imagen_url ? <CardImageViewer frontUrl={scenario.imagen_url} cardName={scenario.nombre} cardType={scenario.tipo_carta} cardData={scenario.datos} className="h-28 w-auto max-w-full shrink-0" /> : <FallbackIcon src={getCardIconUrl(scenario)} fallback={scenario.nombre.slice(0, 1)} className="h-12 w-12 shrink-0" />}
+                    <div className="min-w-0 flex-1"><p className="text-sm text-[#e5d4ad]">{scenario.nombre}</p><p className="mt-1 text-xs capitalize text-[#817967]">{String(scenario.datos.subtipo ?? "escenario")} · {String(scenario.datos.modo ?? "ambos")}</p><button type="button" onClick={() => openCardDetails(scenario)} className="mt-2 text-xs text-[#d5b875]">Ver carta</button></div>
+                    <button type="button" aria-label={`Quitar ${scenario.nombre}`} onClick={() => group.setIds(group.ids.filter((id) => id !== scenario.id))} className="text-red-300">×</button>
+                  </article>)}</div> : <p className="text-xs text-[#817967]">No hay cartas seleccionadas.</p>}
+                </section>;
+              })}
             </section>
           </div>
 

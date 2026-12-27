@@ -69,6 +69,8 @@ export function FullCardPickerPanel({
         {entries.length ? <ul className="min-h-0 grid gap-4 overflow-y-auto p-4 sm:grid-cols-2 sm:p-6 2xl:grid-cols-3">
           {entries.map(({ card, selected, reason, disabled }) => {
             const backUrl = typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null;
+            const isScenario = card.tipo_carta === "batalla_escaramuza";
+            const scenarioSubtype = String(card.datos.subtipo ?? "escenario");
             const commanderLabel = card.tipo_carta === "mando"
               ? getAssociatedCommanderLabel(card.datos, commanders, card.faccion)
               : "";
@@ -76,9 +78,11 @@ export function FullCardPickerPanel({
               <div className="flex items-start gap-3">
                 <FallbackIcon src={getCardIconUrl(card)} fallback={card.nombre.slice(0, 1)} className="h-12 w-12 shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#a58b55]">{card.tipo_carta === "mando" ? "Carta de mando" : "Mejora"}{card.faccion ? ` · ${card.faccion}` : " · Común"}</p>
+                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#a58b55]">{isScenario ? scenarioSubtype : card.tipo_carta === "mando" ? "Carta de mando" : "Mejora"}{!isScenario && (card.faccion ? ` · ${card.faccion}` : " · Común")}</p>
                   <h3 className="mt-1 font-serif text-xl leading-tight text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3>
-                  {card.tipo_carta === "mando"
+                  {isScenario
+                    ? <p className="mt-1 text-xs capitalize text-[#d5b875]">{String(card.datos.modo ?? "ambos")}</p>
+                    : card.tipo_carta === "mando"
                     ? <p className="mt-1 text-xs text-[#d5b875]">Prioridad {String(card.datos.prioridad ?? "—")} · {String(card.datos.ambito ?? "Ámbito no indicado")}</p>
                     : <p className="mt-1 text-sm text-[#d5b875]">{card.puntos} pt</p>}
                 </div>
@@ -93,8 +97,8 @@ export function FullCardPickerPanel({
                 </div>}
 
               <div className="mt-4 flex-1 space-y-3">
-                {card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
-                <SpecialRulesSummary values={card.datos.reglas_especiales} />
+                {!isScenario && card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
+                {!isScenario && <SpecialRulesSummary values={card.datos.reglas_especiales} />}
                 {card.tipo_carta === "mejora" ? <>
                   <UpgradeKeywordChanges data={card.datos} />
                   <AttackReserveSummary value={card.datos.reserva_ataque} />
@@ -105,7 +109,7 @@ export function FullCardPickerPanel({
                   <CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" />
                   {card.datos.aliados_conveniencia === true && <p className="text-xs text-[#d5b875]">Aliados de conveniencia</p>}
                   {card.datos.es_comandante_campo === true && <p className="text-xs text-[#d5b875]">Comandante de campo</p>}
-                </> : <>
+                </> : isScenario ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Cartas vinculadas" /> : <>
                   <KeywordChips values={card.datos.palabras_clave} />
                   {commanderLabel && <p className="text-sm text-[#d5b875]">Comandante asociado: {commanderLabel}</p>}
                 </>}

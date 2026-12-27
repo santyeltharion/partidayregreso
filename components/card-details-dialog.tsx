@@ -21,7 +21,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
   onClose: () => void;
 }) {
   const [flippedCardId, setFlippedCardId] = useState<string | null>(null);
-  const showBack = Boolean(card && flippedCardId === card.id);
+  const showBack = Boolean(card && card.tipo_carta !== "batalla_escaramuza" && flippedCardId === card.id);
 
   useEffect(() => {
     if (!card) return;
@@ -40,7 +40,8 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
     ? card.datos.reglas_especiales_reverso.filter((value): value is string => typeof value === "string")
     : [];
   const legacyBackText = getLegacyCardBackText(card.datos);
-  const cardIconUrl = card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? getCardIconUrl(card) : null;
+  const isScenario = card.tipo_carta === "batalla_escaramuza";
+  const cardIconUrl = card.tipo_carta === "mejora" || card.tipo_carta === "mando" || isScenario ? getCardIconUrl(card) : null;
   const associatedCommander = card.tipo_carta === "mando"
     ? getAssociatedCommanderLabel(card.datos, cards.filter(isCommanderUnit), card.faccion)
     : "";
@@ -50,7 +51,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
       <section role="dialog" aria-modal="true" aria-labelledby={`card-detail-${card.id}`} onClick={(event) => event.stopPropagation()} className="max-h-[90vh] w-full max-w-4xl overflow-y-auto border border-[#a58b55]/50 bg-[#1a1915] p-5 shadow-2xl sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            {(cardIconUrl || card.tipo_carta === "mando") && <FallbackIcon src={cardIconUrl} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
+            {(cardIconUrl || card.tipo_carta === "mando" || isScenario) && <FallbackIcon src={cardIconUrl} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
             <div>
             <p className="text-xs uppercase tracking-[0.2em] text-[#a58b55]">{card.tipo_carta.replaceAll("_", " ")}</p>
             <h2 id={`card-detail-${card.id}`} className="mt-1 font-serif text-2xl text-[#e5d4ad]">{card.nombre}</h2>
@@ -63,8 +64,10 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
             <CardImageViewer key={card.id} frontUrl={card.imagen_url ?? reverseImageUrl!} backUrl={reverseImageUrl} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-[60vh] max-h-[480px] w-auto max-w-full" onSideChange={(showingBack) => setFlippedCardId(showingBack ? card.id : null)} />
           </div>}
           <div className="space-y-4">
-            {!card.imagen_url && !reverseImageUrl && hasCardBack(card.datos) && <button type="button" aria-pressed={showBack} onClick={() => setFlippedCardId(showBack ? null : card.id)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">{showBack ? "Ver anverso" : "Ver reverso"}</button>}
-            {card.tipo_carta === "mando" ? card.es_unica && <p className="text-sm text-[#d5b875]">Única</p> : <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null ? ` · Máximo ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}` : card.es_unica ? " · Única" : ""}</p>}
+            {!isScenario && !card.imagen_url && !reverseImageUrl && hasCardBack(card.datos) && <button type="button" aria-pressed={showBack} onClick={() => setFlippedCardId(showBack ? null : card.id)} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">{showBack ? "Ver anverso" : "Ver reverso"}</button>}
+            {isScenario
+              ? <p className="text-sm capitalize text-[#d5b875]">{String(card.datos.subtipo ?? "escenario")} · {String(card.datos.modo ?? "ambos")}</p>
+              : card.tipo_carta === "mando" ? card.es_unica && <p className="text-sm text-[#d5b875]">Única</p> : <p className="text-sm text-[#d5b875]">{card.puntos} pt{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null ? ` · Máximo ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}` : card.es_unica ? " · Única" : ""}</p>}
             {associatedCommander && <p className="text-sm text-[#d5b875]">Comandante asociado: {associatedCommander}</p>}
             {showBack ? <>
               <section className="space-y-3">
@@ -89,9 +92,9 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
               </section>
             </> : <>
               {card.tipo_carta === "unidad" && card.datos.solitario === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Solitario</p>}
-              {card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
-              <SpecialRulesSummary values={card.datos.reglas_especiales} />
-              <MandatoryEquipmentSummary data={card.datos} cards={cards} />
+              {!isScenario && card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
+              {!isScenario && <SpecialRulesSummary values={card.datos.reglas_especiales} />}
+              {!isScenario && <MandatoryEquipmentSummary data={card.datos} cards={cards} />}
               {card.tipo_carta === "unidad" && weapons.length > 0 && <section>
                 <h3 className="font-serif text-lg text-[#d5b875]">Armas</h3>
                 <ul className="mt-2 space-y-3">{weapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-sm text-[#c8bea9]">
@@ -113,7 +116,9 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
                   {upgrade.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}
                 </div>)}
               </section>}
-              <CardEscortList values={card.datos.sequito} cards={cards} />
+              {isScenario
+                ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Cartas vinculadas" />
+                : <CardEscortList values={card.datos.sequito} cards={cards} />}
               {card.tipo_carta === "mejora" && <>
                 <AttackReserveSummary value={card.datos.reserva_ataque} />
                 {card.datos.descartable === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Descartable</p>}
@@ -126,7 +131,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
               </>}
               {card.tipo_carta === "mejora"
                 ? <UpgradeKeywordChanges data={card.datos} />
-                : <KeywordChips values={card.datos.palabras_clave} />}
+                : !isScenario && <KeywordChips values={card.datos.palabras_clave} />}
             </>}
           </div>
         </div>

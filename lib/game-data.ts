@@ -81,6 +81,7 @@ export type Card = {
 export type CardData = Record<string, unknown> & {
   comandante_asociado?: unknown;
   comandante_asociado_id?: unknown;
+  cartas_vinculadas?: unknown;
   max_copias?: unknown;
   palabras_clave?: unknown;
   palabras_clave_que_anade?: unknown;
@@ -319,6 +320,10 @@ export function getUnitPortraitUrl(card: Card) {
 
 export function getCardIconUrl(card: Card) {
   if (card.tipo_carta === "unidad") return getUnitPortraitUrl(card);
+  if (card.tipo_carta === "batalla_escaramuza") {
+    const savedIcon = card.datos.icono_url;
+    return typeof savedIcon === "string" ? savedIcon.trim() || null : null;
+  }
   if (card.tipo_carta === "mando") {
     const savedIcon = card.datos.icono_url;
     return typeof savedIcon === "string" ? savedIcon.trim() || null : null;
@@ -351,6 +356,9 @@ export type ListContent = {
   mazo_mando: Array<{ carta_id: string; nombre: string; prioridad: 1 | 2 | 3 | 4 }>;
   objetivo_id?: string;
   despliegue_id?: string;
+  objetivos_ids?: string[];
+  despliegues_ids?: string[];
+  condiciones_ids?: string[];
   notas?: string;
 };
 
@@ -373,6 +381,11 @@ export type MatchParticipant = {
 export type BattleDeckSlot = {
   posicion: number;
   carta_id: string | null;
+  nombre?: string;
+  subtipo?: string;
+  icono_url?: string | null;
+  imagen_url?: string | null;
+  datos?: Record<string, unknown>;
   estado: string;
   retirado_por?: string;
 };
@@ -380,12 +393,16 @@ export type BattleDeckTurn = { jugador_id: string; ronda: 1 | 2 };
 export type BattleDeckState = {
   version: number;
   jugador_con_menos_puntos: string;
+  jugador_aportador_id?: string;
+  puntos_aportador?: number;
   cartas: BattleDeckSlot[];
   fila: BattleDeckSlot[];
   descartadas: BattleDeckSlot[];
+  cartas_vetadas?: BattleDeckSlot[];
+  cartas_finales?: BattleDeckSlot[];
   turnos: BattleDeckTurn[];
   indice_turno: number;
-  acciones: Array<{ jugador_id: string; ronda: 1 | 2; accion: "pasar" | "quitar_izquierda" }>;
+  acciones: Array<{ jugador_id: string; ronda: 1 | 2; accion: "pasar" | "vetar" | "quitar_izquierda"; carta_id?: string | null }>;
   catalogo_conectado: boolean;
 };
 export type OpponentListUnit = {

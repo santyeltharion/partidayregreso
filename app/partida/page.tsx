@@ -1,10 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FallbackIcon } from "@/components/fallback-icon";
 import { SiteShell } from "@/components/site-shell";
 import type {
   ArmyEntry,
+  BattleDeckSlot,
   BattleDeckState,
   MatchOpponent,
   MatchParticipant,
@@ -80,6 +83,16 @@ function getOpponentArmy(value: unknown): MatchOpponent {
 
 function getBattleState(value: Record<string, unknown>): Partial<BattleDeckState> {
   return value as Partial<BattleDeckState>;
+}
+
+function getBattleDeckSlots(value: unknown): BattleDeckSlot[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((slot): slot is BattleDeckSlot =>
+    isRecord(slot) &&
+    typeof slot.posicion === "number" &&
+    typeof slot.estado === "string" &&
+    (typeof slot.carta_id === "string" || slot.carta_id === null),
+  );
 }
 
 function phaseLabel(phase: MatchPhase) {
@@ -177,7 +190,9 @@ export default function MatchPage() {
   ) ?? null;
   const myList = lists.find((list) => list.id === myParticipation?.lista_id) ?? null;
   const battleState = selectedMatch ? getBattleState(selectedMatch.mazo_estado) : {};
-  const battleRow = Array.isArray(battleState.fila) ? battleState.fila : [];
+  const battleRow = getBattleDeckSlots(battleState.fila);
+  const vetoedCards = getBattleDeckSlots(battleState.cartas_vetadas);
+  const finalCards = getBattleDeckSlots(battleState.cartas_finales);
   const turns = Array.isArray(battleState.turnos) ? battleState.turnos : [];
   const currentTurnIndex = typeof battleState.indice_turno === "number" ? battleState.indice_turno : 0;
   const currentTurn = turns[currentTurnIndex];
@@ -263,7 +278,7 @@ export default function MatchPage() {
     try {
       const { error: startError } = await supabase.rpc("iniciar_partida", { p_partida_id: selectedMatch.id });
       if (startError) throw new Error(startError.message);
-      setNotice("Mazo de batalla inicializado con 12 espacios. El catálogo real de cartas se conectará en una iteración posterior.");
+      setNotice("Se preparó el mazo de batalla con las cartas disponibles.");
       await load();
     } catch (startError) {
       setError(`No se pudo empezar la partida: ${messageOf(startError)}`);
@@ -272,7 +287,7 @@ export default function MatchPage() {
     }
   }
 
-  async function takeTurnAction(action: "pasar" | "quitar_izquierda") {
+  async function takeTurnAction(action: "pasar" | "vetar", cartaId: string | null = null) {
     if (!supabase || !selectedMatch) return;
     setBusy(true);
     setError("");
@@ -281,6 +296,7 @@ export default function MatchPage() {
       const { error: actionError } = await supabase.rpc("accion_mazo_partida", {
         p_partida_id: selectedMatch.id,
         p_accion: action,
+        p_carta_id: cartaId,
       });
       if (actionError) throw new Error(actionError.message);
       await load();
@@ -345,30 +361,43 @@ export default function MatchPage() {
 
               {selectedMatch && (selectedMatch.fase === "mazo_batalla" || selectedMatch.fase === "en_curso") && <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
                 <h2 className="font-serif text-2xl text-[#e5d4ad]">Mazo de batalla</h2>
-                <p className="mt-2 text-sm text-[#aaa18e]">Estructura inicial de 12 cartas pendiente de conectar al catálogo real.</p>
-                {battleState.jugador_con_menos_puntos && <p className="mt-2 text-sm text-[#c8bea9]">Empieza el jugador con menos puntos: <span className="font-mono text-xs text-[#d5b875]">{String(battleState.jugador_con_menos_puntos).slice(0, 8)}</span></p>}
-                <div className="mt-4 overflow-x-auto pb-2">
-                  <div className="flex min-w-max gap-2" aria-label="Fila de cartas del mazo de batalla">
-                    {battleRow.map((slot, index) => {
-                      const position = isRecord(slot) && typeof slot.posicion === "number" ? slot.posicion : index + 1;
-                      return <div key={`${position}-${index}`} className={`flex h-28 w-20 flex-col items-center justify-center border ${index === 0 ? "border-[#d5b875] bg-[#29261f]" : "border-[#a58b55]/25 bg-[#11110f]"}`}>
-                        <span className="text-xs text-[#a58b55]">#{position}</span>
-                        <span className="mt-2 px-2 text-center text-xs text-[#817967]">Carta futura</span>
-                      </div>;
-                    })}
-                    {!battleRow.length && <p className="border border-[#a58b55]/25 px-4 py-8 text-sm text-[#817967]">La fila está vacía.</p>}
-                  </div>
+                <p className="mt-2 text-sm text-[#aaa18e]">El jugador con menos puntos aporta las cartas. Ambos jugadores vetan por turnos hasta cerrar la selección.</p>
+                {battleState.jugador_aportador_id && <p className="mt-2 text-sm text-[#c8bea9]">Aporta el mazo el jugador <strong className="text-[#d5b875]">{battleState.jugador_aportador_id === userId ? "tú" : "rival"}</strong> · {battleState.puntos_aportador ?? "—"} pt</p>}
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {battleRow.map((slot, index) => <article key={slot.carta_id ?? `${slot.posicion}-${index}`} className="overflow-hidden border border-[#a58b55]/30 bg-[#11110f]">
+                    <div className="relative flex h-48 items-center justify-center bg-[#1a1915]">
+                      {slot.imagen_url
+                        ? <Image src={slot.imagen_url} alt={slot.nombre ?? "Carta de batalla"} fill unoptimized sizes="(max-width: 640px) 100vw, 33vw" className="object-contain p-2" />
+                        : <FallbackIcon src={slot.icono_url ?? null} fallback={slot.nombre?.slice(0, 1) ?? "?"} className="h-16 w-16" />}
+                      <span className="absolute left-2 top-2 border border-[#a58b55]/40 bg-[#11110f]/90 px-2 py-1 text-xs text-[#d5b875]">#{slot.posicion}</span>
+                      <span className="absolute right-2 top-2 border border-[#a58b55]/40 bg-[#11110f]/90 px-2 py-1 text-xs capitalize text-[#c8bea9]">{slot.subtipo ?? "escenario"}</span>
+                    </div>
+                    <div className="p-3">
+                      <h3 className="text-sm text-[#e5d4ad]">{slot.nombre ?? "Carta de batalla"}</h3>
+                      {isMyTurn && selectedMatch.fase === "mazo_batalla" && <button type="button" disabled={busy || !slot.carta_id} onClick={() => void takeTurnAction("vetar", slot.carta_id)} className={`${buttonClass} mt-3 w-full`}>Vetar esta carta</button>}
+                    </div>
+                  </article>)}
+                  {!battleRow.length && <p className="border border-[#a58b55]/25 px-4 py-8 text-sm text-[#817967]">No quedan cartas disponibles para vetar.</p>}
                 </div>
+                {vetoedCards.length > 0 && <section className="mt-5 border-t border-[#a58b55]/20 pt-4">
+                  <h3 className="text-sm font-semibold text-[#d5b875]">Cartas vetadas ({vetoedCards.length})</h3>
+                  <ul className="mt-2 flex flex-wrap gap-2">{vetoedCards.map((slot) => <li key={slot.carta_id ?? slot.posicion} className="border border-red-500/30 bg-red-950/20 px-3 py-2 text-xs text-red-200 line-through">{slot.nombre ?? `Carta #${slot.posicion}`}</li>)}</ul>
+                </section>}
                 {selectedMatch.fase === "mazo_batalla" && <>
                   {isMyTurn && <p className="mt-3 text-sm text-[#e2c47e]">Tu turno · Ronda {turnRound}</p>}
                   {!isMyTurn && isRecord(currentTurn) && <p className="mt-3 text-sm text-[#aaa18e]">Esperando al rival · Ronda {turnRound}</p>}
                   {isMyTurn && <div className="mt-4 flex flex-wrap gap-3">
                     <button type="button" disabled={busy} onClick={() => void takeTurnAction("pasar")} className={buttonClass}>Pasar</button>
-                    <button type="button" disabled={busy || battleRow.length === 0} onClick={() => void takeTurnAction("quitar_izquierda")} className={buttonClass}>Quitar carta de la izquierda</button>
                   </div>}
                   <p className="mt-4 text-xs text-[#817967]">Turnos completados: {currentTurnIndex} / {turns.length || 4}</p>
                 </>}
-                {selectedMatch.fase === "en_curso" && <p className="mt-4 border border-green-500/30 bg-green-950/20 px-3 py-2 text-sm text-green-200">Se completaron las dos rondas de preparación por jugador. El flujo de juego queda listo para continuar.</p>}
+                {selectedMatch.fase === "en_curso" && <section className="mt-5 border-t border-green-500/25 pt-4">
+                  <h3 className="text-lg font-semibold text-green-200">Selección final de batalla ({finalCards.length})</h3>
+                  <ul className="mt-3 grid gap-2 sm:grid-cols-2">{finalCards.map((slot) => <li key={slot.carta_id ?? slot.posicion} className="flex items-center gap-3 border border-green-500/20 bg-green-950/10 p-2">
+                    <FallbackIcon src={slot.icono_url ?? null} fallback={slot.nombre?.slice(0, 1) ?? "?"} className="h-9 w-9 shrink-0" />
+                    <span className="text-sm text-[#e5d4ad]">{slot.nombre ?? `Carta #${slot.posicion}`}</span>
+                  </li>)}</ul>
+                </section>}
               </section>}
             </div>
 
