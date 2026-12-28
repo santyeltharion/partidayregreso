@@ -15,6 +15,12 @@ const keywordDefinitions = [
   "Hashârin",
   "Araña",
   "Elfo",
+  "Rey",
+  "Infantería",
+  "Bestia",
+"Carro de Guerra",
+  "Caballería",
+  "Máquina de asedio",
   "Hombre",
   "Jabalí",
   "Dragón",
@@ -137,3 +143,4 @@ export function getEffectiveKeywords(baseValues: unknown, upgrades: Record<strin
   for (const key of lostKeys) result.delete(key);
   return [...result.values()];
 }
+
