@@ -114,6 +114,8 @@ export const WEAPON_ATTACK_TYPES = [
   "Cuerpo a cuerpo",
   "Ataque a distancia",
   "Área",
+  "Arrollar",
+  "Ataque en función de heridas"
 ] as const;
 
 export type WeaponAttackType = (typeof WEAPON_ATTACK_TYPES)[number];
