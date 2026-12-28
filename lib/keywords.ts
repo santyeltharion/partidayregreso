@@ -16,6 +16,7 @@ const keywordDefinitions = [
   "Araña",
   "Elfo",
   "Rey",
+  "Monstruo",
   "Infantería",
   "Bestia",
 "Carro de Guerra",
@@ -143,4 +144,5 @@ export function getEffectiveKeywords(baseValues: unknown, upgrades: Record<strin
   for (const key of lostKeys) result.delete(key);
   return [...result.values()];
 }
+
 
