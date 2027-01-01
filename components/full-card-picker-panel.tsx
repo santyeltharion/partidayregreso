@@ -78,7 +78,7 @@ export function FullCardPickerPanel({
             const factionLabel = getCardFactionSlugs(card.faccion).join(", ");
             return <li key={card.id} className={`flex flex-col border bg-[#1a1915] p-4 ${reason && !selected ? "border-amber-500/30 opacity-75" : selected ? "border-[#d5b875]/70" : "border-[#a58b55]/25"}`}>
               <div className="flex items-start gap-3">
-                <FallbackIcon src={getCardIconUrl(card)} fallback={card.nombre.slice(0, 1)} className="h-12 w-12 shrink-0" />
+                <FallbackIcon src={getCardIconUrl(card)} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mando" || card.tipo_carta === "mejora" ? "portrait" : "default"} className="h-12 w-12 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] uppercase tracking-[0.18em] text-[#a58b55]">{isScenario ? scenarioSubtype : card.tipo_carta === "mando" ? "Carta de mando" : "Mejora"}{!isScenario ? ` · ${factionLabel || "Común"}` : ""}</p>
                   <h3 className="mt-1 font-serif text-xl leading-tight text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3>
@@ -95,7 +95,7 @@ export function FullCardPickerPanel({
                   <CardImageViewer frontUrl={card.imagen_url} backUrl={backUrl} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-[340px] w-full max-w-[230px]" />
                 </div>
                 : <div className="mt-4 flex min-h-24 items-center justify-center border-y border-[#a58b55]/15 bg-[#11110f] p-4">
-                  <FallbackIcon src={getCardIconUrl(card)} fallback={card.nombre.slice(0, 1)} className="h-16 w-16" />
+                  <FallbackIcon src={getCardIconUrl(card)} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mando" || card.tipo_carta === "mejora" ? "portrait" : "default"} className="h-16 w-16" />
                 </div>}
 
               <div className="mt-4 flex-1 space-y-3">

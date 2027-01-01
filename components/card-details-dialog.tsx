@@ -51,7 +51,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
       <section role="dialog" aria-modal="true" aria-labelledby={`card-detail-${card.id}`} onClick={(event) => event.stopPropagation()} className="max-h-[90vh] w-full max-w-4xl overflow-y-auto border border-[#a58b55]/50 bg-[#1a1915] p-5 shadow-2xl sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            {(cardIconUrl || card.tipo_carta === "mando" || isScenario) && <FallbackIcon src={cardIconUrl} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
+            {(cardIconUrl || card.tipo_carta === "mando" || isScenario) && <FallbackIcon src={cardIconUrl} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mando" || card.tipo_carta === "mejora" ? "portrait" : "default"} className="h-14 w-14" />}
             <div>
             <p className="text-xs uppercase tracking-[0.2em] text-[#a58b55]">{card.tipo_carta.replaceAll("_", " ")}</p>
             <h2 id={`card-detail-${card.id}`} className="mt-1 font-serif text-2xl text-[#e5d4ad]">{card.nombre}</h2>

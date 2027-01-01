@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardImageViewer } from "@/components/card-image-viewer";
+import { CircularImageCropper } from "@/components/circular-image-cropper";
 import { CardEscortList } from "@/components/card-escort-list";
 import { AttackReserveSummary } from "@/components/attack-reserve-summary";
 import { SpecialRulesSummary } from "@/components/special-rules-summary";
@@ -204,11 +205,12 @@ function IconPreview({ src, alt, color }: { src?: string | null; alt: string; co
   );
 }
 
-function CardIconEditor({ label, value, previewUrl, fallbackUrl, onUrlChange, onFileChange }: {
+function CardIconEditor({ label, value, previewUrl, fallbackUrl, sourceUrl, onUrlChange, onFileChange }: {
   label: string;
   value: string;
   previewUrl: string | null;
   fallbackUrl?: string | null;
+  sourceUrl: string | null;
   onUrlChange: (value: string) => void;
   onFileChange: (file: File | null) => void;
 }) {
@@ -216,9 +218,11 @@ function CardIconEditor({ label, value, previewUrl, fallbackUrl, onUrlChange, on
     <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
       <h3 className="font-serif text-lg text-[#d5b875]">{label}</h3>
       <label className="block text-sm text-[#c8bea9]">URL del icono circular<input value={value} onChange={(event) => onUrlChange(event.target.value)} className={fieldClass} /></label>
-      <label className="block text-sm text-[#c8bea9]">Subir icono circular<input type="file" accept="image/*" onChange={(event) => onFileChange(event.target.files?.[0] ?? null)} className={fieldClass} /></label>
+      {sourceUrl && <CircularImageCropper key={sourceUrl} source={sourceUrl} onCrop={onFileChange} />}
+      {!sourceUrl && <p className="text-xs text-[#817967]">Selecciona o sube una imagen de carta para recortarla, o carga un archivo de icono aparte.</p>}
+      <label className="block text-sm text-[#c8bea9]">Subir otro archivo para el icono<input type="file" accept="image/*" onChange={(event) => onFileChange(event.target.files?.[0] ?? null)} className={fieldClass} /></label>
       <div className="flex items-center gap-3">
-        <FallbackIcon src={previewUrl ?? (value || fallbackUrl)} fallback={label.replace("Icono de ", "").slice(0, 1)} className="h-28 w-28" />
+        <FallbackIcon src={previewUrl ?? (value || fallbackUrl)} fallback={label.replace("Icono de ", "").slice(0, 1)} variant="portrait" className="h-28 w-28" />
         <span className="text-xs text-[#817967]">Previsualización circular</span>
       </div>
     </section>
@@ -368,7 +372,7 @@ function SearchableCardDropdown({ label, value, cards, onChange, placeholder }: 
     <div ref={dropdownRef} className="relative text-sm text-[#c8bea9]">
       <span>{label}</span>
       <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex w-full items-center gap-3 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
-        {value ? <FallbackIcon src={selectedCard ? getCardIconUrl(selectedCard) ?? selectedCard.imagen_url : undefined} fallback={(selectedCard?.nombre ?? "…").slice(0, 1)} className="h-9 w-9" /> : <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#4a1212] p-1" />}
+        {value ? <FallbackIcon src={selectedCard ? getCardIconUrl(selectedCard) ?? selectedCard.imagen_url : undefined} fallback={(selectedCard?.nombre ?? "…").slice(0, 1)} variant={selectedCard?.tipo_carta === "mejora" || selectedCard?.tipo_carta === "mando" ? "portrait" : "default"} className="h-9 w-9" /> : <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#4a1212] p-1" />}
         <span className="min-w-0 flex-1 truncate">{selectedCard?.nombre ?? (unknownValue ? `Referencia no encontrada: ${value}` : placeholder)}</span>
         <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
       </button>
@@ -379,7 +383,7 @@ function SearchableCardDropdown({ label, value, cards, onChange, placeholder }: 
           <li><button type="button" onClick={() => choose("")} className="w-full px-3 py-2 text-left text-[#aaa18e] hover:bg-[#29261f]">{placeholder}</button></li>
           {unknownValue && <li><button type="button" onClick={() => choose(value)} className="w-full px-3 py-2 text-left text-amber-200 hover:bg-[#29261f]">Mantener referencia no encontrada</button></li>}
           {filteredCards.map((card) => <li key={card.id}><button type="button" aria-pressed={card.id === value} onClick={() => choose(card.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#29261f]">
-            <FallbackIcon src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
+            <FallbackIcon src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? "portrait" : "default"} className="h-9 w-9" />
             <span className="min-w-0 flex-1 truncate">{card.nombre}</span>
             <span className="text-xs text-[#817967]">{CARD_TYPE_LABELS[card.tipo_carta]}</span>
           </button></li>)}
@@ -449,7 +453,7 @@ function SearchableCardMultiSelect({
       {description && <p className="mt-1 text-xs text-[#817967]">{description}</p>}
       <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex min-h-12 w-full items-center gap-2 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
         <span className="flex items-center -space-x-2">
-          {selectedCards.slice(0, 3).map((card) => <FallbackIcon key={card.id} src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-8 w-8" />)}
+          {selectedCards.slice(0, 3).map((card) => <FallbackIcon key={card.id} src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? "portrait" : "default"} className="h-8 w-8" />)}
           {missingIds.length > 0 && <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#a58b55]/50 bg-[#1a1915] text-xs">?</span>}
         </span>
         <span className="min-w-0 flex-1 truncate">{selectedIds.length ? `${selectedIds.length} carta(s) seleccionada(s)` : emptyLabel}</span>
@@ -463,7 +467,7 @@ function SearchableCardMultiSelect({
           {filteredCards.map((card) => {
             const selected = selectedIds.includes(card.id);
             return <li key={card.id}><button type="button" aria-pressed={selected} onClick={() => toggle(card.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#29261f]">
-              <FallbackIcon src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} className="h-9 w-9" />
+              <FallbackIcon src={getCardIconUrl(card) ?? card.imagen_url} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? "portrait" : "default"} className="h-9 w-9" />
               <span className="min-w-0 flex-1 truncate">{card.nombre}</span>
               <span className="text-xs text-[#817967]">{CARD_TYPE_LABELS[card.tipo_carta]}</span>
               <span aria-hidden className={`flex h-5 w-5 items-center justify-center border ${selected ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/40"}`}>{selected ? "✓" : ""}</span>
@@ -1415,6 +1419,7 @@ export function CardsTab({ supabase }: Props) {
             value={savedCardIconUrl}
             previewUrl={cardIconPreviewUrl}
             fallbackUrl={form.tipo_carta === "mejora" ? defaultImprovementIconUrl : null}
+            sourceUrl={imagePreviewUrl ?? (form.imagen_url || null)}
             onUrlChange={(url) => { setCardIconFile(null); chooseCardIconPreview(null); updateDataValue("icono_url", url); }}
             onFileChange={(file) => { setCardIconFile(file); chooseCardIconPreview(file); }}
           />}
@@ -1647,7 +1652,7 @@ export function CardsTab({ supabase }: Props) {
           const factionIcon = factions.find((f) => cardFactions.includes(f.slug));
           return <article key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-4">
             {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !cardIcon && card.tipo_carta !== "mando" && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
-            {(cardIcon || card.tipo_carta === "mando" || card.tipo_carta === "batalla_escaramuza") && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} className="h-14 w-14" />}
+            {(cardIcon || card.tipo_carta === "mando" || card.tipo_carta === "batalla_escaramuza") && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? "portrait" : "default"} className="h-14 w-14" />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
             <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}{card.tipo_carta === "batalla_escaramuza" ? ` · ${String(card.datos.subtipo ?? "escenario")} · ${String(card.datos.modo ?? "ambos")}` : ` · ${cardFactionNames.join(", ") || "Común"}${card.tipo_carta !== "mando" ? ` · ${card.puntos} pt` : ""}`}{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null && ` · Máx. ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}`}</p>{card.tipo_carta === "batalla_escaramuza" ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Vinculadas" className="mt-2" /> : card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-2" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}{card.tipo_carta !== "batalla_escaramuza" && (card.tipo_carta === "mando" || card.tipo_carta === "mejora") && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><AttackReserveSummary value={card.datos.reserva_ataque} className="mt-2" />{card.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}<UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
