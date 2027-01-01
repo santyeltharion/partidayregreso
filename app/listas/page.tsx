@@ -685,7 +685,6 @@ export default function ListsPage() {
     return card ? getUnitRuleMessages(card, units, deck, cards, index).map((message) => `${unit.nombre}: ${message}`) : [];
   });
   const totalDeckCards = deck.filter((slot) => slot.carta_id).length;
-  const firstEmptyCommandSlotIndex = deck.findIndex((slot) => !slot.carta_id);
 
   function listText() {
     const lines = [
@@ -879,7 +878,7 @@ export default function ListsPage() {
 
       return <FullCardPickerPanel
         title={`Mejoras · ${upgradeTypeLabel}`}
-        description={unit ? `Para ${unit.nombre}. Se muestran todas las cartas de este tipo; las incompatibles indican el motivo.` : "La unidad de esta ranura ya no está en la lista."}
+        description={unit ? `Para ${unit.nombre}. Solo se muestran las mejoras permitidas; las ya asignadas permanecen visibles para poder quitarlas.` : "La unidad de esta ranura ya no está en la lista."}
         entries={entries}
         cards={cards}
         onSelect={(upgrade) => {
@@ -953,7 +952,7 @@ export default function ListsPage() {
 
     return <FullCardPickerPanel
       title={`Cartas de mando · Prioridad ${slot?.prioridad ?? "—"}`}
-      description="Se muestran las cartas completas; las que no cumplen prioridad, facción o comandante asociado indican el motivo."
+      description="Solo se muestran cartas compatibles con la prioridad, facción y comandantes incluidos; las ya asignadas permanecen visibles para poder quitarlas."
       entries={entries}
       cards={cards}
       onSelect={(commandCard) => {

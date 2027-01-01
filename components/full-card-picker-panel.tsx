@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { AttackReserveSummary } from "@/components/attack-reserve-summary";
 import { CardEscortList } from "@/components/card-escort-list";
@@ -40,6 +40,8 @@ export function FullCardPickerPanel({
   onSelect: (card: Card) => void;
   onClose: () => void;
 }) {
+  const [showIncompatible, setShowIncompatible] = useState(false);
+
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -54,6 +56,10 @@ export function FullCardPickerPanel({
   }, [onClose]);
 
   const commanders = cards.filter(isCommanderUnit);
+  const hiddenIncompatibleCount = entries.filter((entry) => entry.disabled && !entry.selected).length;
+  const visibleEntries = showIncompatible
+    ? entries
+    : entries.filter((entry) => entry.selected || !entry.disabled);
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/75 md:items-stretch md:justify-end md:p-4">
@@ -63,12 +69,20 @@ export function FullCardPickerPanel({
           <div>
             <h2 id="full-card-picker-title" className="font-serif text-2xl text-[#e5d4ad]">{title}</h2>
             <p className="mt-1 text-sm text-[#aaa18e]">{description}</p>
-            <p className="mt-1 text-xs text-[#817967]">{entries.length} cartas · desplázate para ver el catálogo completo</p>
+            <p className="mt-1 text-xs text-[#817967]">
+              {showIncompatible
+                ? `${visibleEntries.length} cartas visibles · compatibilidad desactivada`
+                : `${visibleEntries.length} cartas visibles · ${hiddenIncompatibleCount} no compatibles ocultas`}
+            </p>
+            {hiddenIncompatibleCount > 0 && <label className="mt-2 inline-flex items-center gap-2 text-xs text-[#aaa18e]">
+              <input type="checkbox" checked={showIncompatible} onChange={(event) => setShowIncompatible(event.target.checked)} />
+              Mostrar no compatibles
+            </label>}
           </div>
           <button type="button" aria-label="Cerrar" onClick={onClose} className="flex h-10 w-10 shrink-0 items-center justify-center border border-[#a58b55]/40 text-xl text-[#d5b875] hover:border-[#d5b875]">×</button>
         </header>
-        {entries.length ? <ul className="min-h-0 grid gap-4 overflow-y-auto p-4 sm:grid-cols-2 sm:p-6 2xl:grid-cols-3">
-          {entries.map(({ card, selected, reason, disabled }) => {
+        {visibleEntries.length ? <ul className="min-h-0 grid gap-4 overflow-y-auto p-4 sm:grid-cols-2 sm:p-6 2xl:grid-cols-3">
+          {visibleEntries.map(({ card, selected, reason, disabled }) => {
             const backUrl = typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null;
             const isScenario = card.tipo_carta === "batalla_escaramuza";
             const scenarioSubtype = String(card.datos.subtipo ?? "escenario");
@@ -125,7 +139,7 @@ export function FullCardPickerPanel({
               </button>
             </li>;
           })}
-        </ul> : <p className="p-8 text-center text-sm text-[#817967]">No hay cartas disponibles para mostrar en este selector.</p>}
+        </ul> : <p className="p-8 text-center text-sm text-[#817967]">{entries.length ? "No hay cartas compatibles. Activa «Mostrar no compatibles» para ver el resto." : "No hay cartas disponibles para mostrar en este selector."}</p>}
       </section>
     </div>
   );
