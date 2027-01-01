@@ -605,6 +605,20 @@ export function slugify(value: string) {
     .replace(/^-|-$/g, "");
 }
 
+const DAMAGE_UNIT_SLUGS = new Set(["maquina-de-asedio", "carro-de-guerra"]);
+
+export function getUnitValueLabel(data: Record<string, unknown> | null | undefined) {
+  const unitType = typeof data?.tipo_unidad === "string" ? [data.tipo_unidad] : [];
+  const rawKeywords = data?.palabras_clave;
+  const keywords = Array.isArray(rawKeywords)
+    ? rawKeywords
+    : typeof rawKeywords === "string" ? rawKeywords.split(/[\r\n,]/) : [];
+
+  return [...unitType, ...keywords].some((value) =>
+    typeof value === "string" && DAMAGE_UNIT_SLUGS.has(slugify(value)),
+  ) ? "Daño" : "Valor";
+}
+
 export function isCardType(value: string): value is CardType {
   return CARD_TYPES.includes(value as CardType);
 }
