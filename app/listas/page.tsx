@@ -69,6 +69,7 @@ type LocalBackup = {
 
 const storageKey = "partida-y-regreso-lista-v1";
 const deckPriorities = [1, 1, 2, 2, 3, 3, 4] as const;
+const battleScenarioDeckLimit = 4;
 const emptyDeck = (): CommandSlot[] => deckPriorities.map((prioridad) => ({ carta_id: "", nombre: "", prioridad }));
 const defaultName = "Nueva lista";
 const inputClass = "mt-2 w-full border border-[#a58b55]/40 bg-[#11110f] px-3 py-3 text-[#eee6d5] outline-none focus:border-[#d5b875]";
@@ -476,6 +477,16 @@ export default function ListsPage() {
     { title: "Despliegues", cards: selectedDeployments, ids: deploymentCardIds, setIds: setDeploymentCardIds },
     { title: "Condiciones", cards: selectedConditions, ids: conditionCardIds, setIds: setConditionCardIds },
   ];
+  const scenarioDeckStatuses = [
+    { subtype: "despliegue", label: "Despliegue", count: deploymentCardIds.length },
+    { subtype: "mision", label: "Misión", count: objectiveCardIds.length },
+    { subtype: "condicion", label: "Condición", count: conditionCardIds.length },
+  ];
+  const scenarioDecksValid = scenarioDeckStatuses.every(({ count }) => count === battleScenarioDeckLimit);
+  const scenarioDecksOverLimit = scenarioDeckStatuses.some(({ count }) => count > battleScenarioDeckLimit);
+  const scenarioDeckValidationLabel = scenarioDecksValid
+    ? "Válidos"
+    : scenarioDecksOverLimit ? "Superan el máximo" : "Incompletos";
 
   function openCardDetails(card: Card, equippedUpgradeIds: string[] = []) {
     setDetailCard(card);
@@ -729,6 +740,7 @@ export default function ListsPage() {
     if (unitCopyLimitWarnings.length) return "Una o más unidades superan su máximo de copias permitido.";
     if (unitRuleWarnings.length) return "Corrige las dependencias e incompatibilidades de las unidades antes de guardar.";
     if (totalDeckCards !== 7 || [1, 2, 3, 4].some((priority) => priorityCounts[priority] !== (priority === 4 ? 1 : 2))) return "Completa el mazo con 2 cartas de prioridad 1, 2 de prioridad 2, 2 de prioridad 3 y 1 de prioridad 4.";
+    if (!scenarioDecksValid) return "Completa los mazos de batalla con 4 cartas de Despliegue, 4 de Misión y 4 de Condición.";
     return "";
   }
 
@@ -909,7 +921,10 @@ export default function ListsPage() {
         )
         .map((card) => {
           const selected = selectedIds.includes(card.id);
-          const reason = getScenarioUnavailableReason(card);
+          const reason = getScenarioUnavailableReason(card) ||
+            (!selected && selectedIds.length >= battleScenarioDeckLimit
+              ? `Máximo ${battleScenarioDeckLimit} cartas de este tipo.`
+              : "");
           return { card, selected, reason, disabled: Boolean(reason) };
         });
       const title = subtype === "mision" ? "Objetivos y misiones" : subtype === "despliegue" ? "Despliegues" : "Condiciones";
@@ -924,6 +939,10 @@ export default function ListsPage() {
             if (subtype === "mision") setObjectiveCardIds(next);
             else if (subtype === "despliegue") setDeploymentCardIds(next);
             else setConditionCardIds(next);
+            return;
+          }
+          if (selectedIds.length >= battleScenarioDeckLimit) {
+            setNotice(`El mazo de ${subtype === "mision" ? "misiones" : subtype === "despliegue" ? "despliegue" : "condiciones"} admite como máximo ${battleScenarioDeckLimit} cartas.`);
             return;
           }
           const reason = getScenarioUnavailableReason(scenario);
@@ -1160,7 +1179,7 @@ export default function ListsPage() {
               <p className="mt-2 text-sm text-[#817967]">Selecciona una o varias cartas de cada tipo. Se filtran por modo de partida y ejército aliado.</p>
               <div className="mt-4 flex flex-wrap gap-3">
                 {([
-                  ["mision", "+ Objetivo", "bg-[#24426e] hover:bg-[#31578d]"],
+                  ["mision", "+ Misión", "bg-[#24426e] hover:bg-[#31578d]"],
                   ["despliegue", "+ Despliegue", "bg-[#7f2c2c] hover:bg-[#963b3b]"],
                   ["condicion", "+ Condición", "bg-[#355e3b] hover:bg-[#44784c]"],
                 ] as const).map(([subtype, label, colorClass]) => <button
@@ -1172,6 +1191,15 @@ export default function ListsPage() {
                   className={`rounded-full px-5 py-3 text-sm font-semibold text-white transition ${colorClass}`}
                 >{label}</button>)}
               </div>
+              <ul aria-label="Contadores del mazo de batalla" aria-live="polite" className="mt-4 flex flex-wrap gap-2">
+                {scenarioDeckStatuses.map(({ subtype, label, count }) => {
+                  const complete = count === battleScenarioDeckLimit;
+                  const overLimit = count > battleScenarioDeckLimit;
+                  return <li key={subtype} className={`border px-3 py-2 text-xs ${complete ? "border-green-500/30 text-green-300" : overLimit ? "border-red-500/30 text-red-300" : "border-[#a58b55]/30 text-[#d5b875]"}`}>
+                    {label} {count}/{battleScenarioDeckLimit} · {complete ? "Completo" : overLimit ? "Supera máximo" : "Incompleto"}
+                  </li>;
+                })}
+              </ul>
               {scenarioGroups.map((group) => {
                 return <section key={group.title} className="mt-5">
                   <h3 className="mb-2 text-sm font-semibold text-[#d5b875]">{group.title} ({group.cards.length})</h3>
@@ -1189,6 +1217,7 @@ export default function ListsPage() {
             <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
               <h2 className="font-serif text-2xl text-[#e5d4ad]">Validación</h2>
               <p className={`mt-4 text-lg ${totalPoints <= allowedPoints ? "text-green-300" : "text-red-300"}`}>Puntos: {totalPoints} / {allowedPoints}</p>
+              <p className={`mt-2 text-sm ${scenarioDecksValid ? "text-green-300" : scenarioDecksOverLimit ? "text-red-300" : "text-[#e2c47e]"}`}>Mazos de batalla: {scenarioDeckValidationLabel}</p>
               {totalPoints > basePoints && totalPoints <= allowedPoints && <p className="mt-2 text-sm text-[#e2c47e]">La lista supera el límite base, pero cabe dentro del margen configurable.</p>}
               {totalPoints > allowedPoints && <p className="mt-2 text-sm text-red-300">La lista supera el tope de puntos y el margen elegido.</p>}
               {unitCopyLimitWarnings.map((warning) => <p key={warning} className="mt-3 border border-red-500/30 bg-red-950/20 px-3 py-2 text-sm text-red-300">{warning}</p>)}
