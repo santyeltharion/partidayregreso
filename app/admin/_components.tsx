@@ -36,6 +36,8 @@ import {
   getUnitMaxCopies,
   isCommanderUnit,
   hasCardBack,
+  parseWeaponRangeValue,
+  formatWeaponRangeValue,
   parseUnitWeapons,
   slugify,
   UNIT_CATEGORIES,
@@ -77,6 +79,7 @@ function useObjectUrl() {
 
 const fieldClass =
   "mt-2 w-full border border-[#a58b55]/40 bg-[#11110f] px-4 py-3 text-[#eee6d5] outline-none focus:border-[#d5b875]";
+const weaponRangePattern = "(?:\\d+\\s*/\\s*[1-9]\\d*|\\d+(?:[.,]\\d*)?|[.,]\\d+)";
 const buttonClass =
   "bg-[#c5a96b] px-5 py-3 text-sm font-semibold uppercase tracking-widest text-[#11110f] transition hover:bg-[#d5b875] disabled:opacity-50";
 const emptyWeapon = (): UnitWeapon => ({
@@ -113,11 +116,50 @@ function serializeUnitWeapons(value: unknown) {
 
 function UnitWeaponsEditor({ title, value, onChange }: { title: string; value: unknown; onChange: (weapons: UnitWeapon[]) => void }) {
   const weapons = parseUnitWeapons(value);
+  const [rangeDrafts, setRangeDrafts] = useState<Record<string, string>>({});
+
+  function rangeDraftKey(index: number, part: "min" | "max") {
+    return `${index}-${part}`;
+  }
+
+  function hasInvalidRangeDraft(index: number, part: "min" | "max") {
+    const draft = rangeDrafts[rangeDraftKey(index, part)];
+    return draft !== undefined && parseWeaponRangeValue(draft) === null;
+  }
+
+  function updateRangeInput(index: number, part: "min" | "max", value: string, mirror = false) {
+    setRangeDrafts((drafts) => ({ ...drafts, [rangeDraftKey(index, part)]: value }));
+    const parsed = parseWeaponRangeValue(value);
+    if (parsed === null) return;
+    updateWeapon(index, part === "min"
+      ? { alcance_min: parsed }
+      : mirror
+        ? { alcance_min: parsed, alcance_max: parsed }
+        : { alcance_max: parsed });
+  }
+
+  function finishRangeInput(index: number, part: "min" | "max") {
+    const key = rangeDraftKey(index, part);
+    if (parseWeaponRangeValue(rangeDrafts[key]) === null) return;
+    setRangeDrafts((drafts) => {
+      const next = { ...drafts };
+      delete next[key];
+      return next;
+    });
+  }
 
   function updateWeapon(index: number, patch: Partial<UnitWeapon>) {
     onChange(weapons.map((weapon, weaponIndex) => {
       if (weaponIndex !== index) return weapon;
       const typeChanged = patch.tipo_ataque !== undefined && patch.tipo_ataque !== weapon.tipo_ataque;
+      if (typeChanged) {
+        setRangeDrafts((drafts) => {
+          const next = { ...drafts };
+          delete next[rangeDraftKey(index, "min")];
+          delete next[rangeDraftKey(index, "max")];
+          return next;
+        });
+      }
       return {
         ...weapon,
         ...patch,
@@ -145,7 +187,10 @@ function UnitWeaponsEditor({ title, value, onChange }: { title: string; value: u
         <legend className="flex items-center gap-2 px-2 text-sm text-[#c8bea9]">Arma {index + 1}{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/35 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</legend>
         <div className="flex items-end gap-3">
           <label className="min-w-0 flex-1 text-sm text-[#c8bea9]">Nombre del arma<input value={weapon.nombre} onChange={(event) => updateWeapon(index, { nombre: event.target.value })} className={fieldClass} /></label>
-          <button type="button" onClick={() => onChange(weapons.filter((_, weaponIndex) => weaponIndex !== index))} aria-label={`Eliminar arma ${index + 1}`} className="mb-0.5 border border-red-400/40 px-3 py-3 text-sm text-red-300">Eliminar</button>
+          <button type="button" onClick={() => {
+            setRangeDrafts({});
+            onChange(weapons.filter((_, weaponIndex) => weaponIndex !== index));
+          }} aria-label={`Eliminar arma ${index + 1}`} className="mb-0.5 border border-red-400/40 px-3 py-3 text-sm text-red-300">Eliminar</button>
         </div>
         <label className="block text-sm text-[#c8bea9]">Tipo de arma / Alcance<select value={weapon.tipo_ataque} onChange={(event) => updateWeapon(index, { tipo_ataque: event.target.value })} className={fieldClass}>
           {!WEAPON_ATTACK_TYPES.includes(weapon.tipo_ataque as (typeof WEAPON_ATTACK_TYPES)[number]) && <option value={weapon.tipo_ataque}>Mantener tipo existente: {weapon.tipo_ataque}</option>}
@@ -153,15 +198,14 @@ function UnitWeaponsEditor({ title, value, onChange }: { title: string; value: u
         </select></label>
         {weapon.tipo_ataque === "Ataque a distancia" && <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm text-[#c8bea9]">Alcance mínimo<input type="number" min="0" step="1" value={weapon.alcance_min} onChange={(event) => updateWeapon(index, { alcance_min: Number(event.target.value) || 0 })} className={fieldClass} /></label>
-            <label className="text-sm text-[#c8bea9]">Alcance máximo<input type="number" min="0" step="1" value={weapon.alcance_max} onChange={(event) => updateWeapon(index, { alcance_max: Number(event.target.value) || 0 })} className={fieldClass} /></label>
+            <label className="text-sm text-[#c8bea9]">Alcance mínimo<input type="text" required pattern={weaponRangePattern} title="Introduce un entero, decimal o fracción como 1/2." value={rangeDrafts[rangeDraftKey(index, "min")] ?? formatWeaponRangeValue(weapon.alcance_min)} onChange={(event) => updateRangeInput(index, "min", event.target.value)} onBlur={() => finishRangeInput(index, "min")} aria-invalid={hasInvalidRangeDraft(index, "min")} className={fieldClass} /></label>
+            <label className="text-sm text-[#c8bea9]">Alcance máximo<input type="text" required pattern={weaponRangePattern} title="Introduce un entero, decimal o fracción como 1/2." value={rangeDrafts[rangeDraftKey(index, "max")] ?? formatWeaponRangeValue(weapon.alcance_max)} onChange={(event) => updateRangeInput(index, "max", event.target.value)} onBlur={() => finishRangeInput(index, "max")} aria-invalid={hasInvalidRangeDraft(index, "max")} className={fieldClass} /></label>
           </div>
-          {weapon.alcance_min > weapon.alcance_max && <p role="alert" className="text-xs text-red-300">El alcance mínimo no puede superar al máximo.</p>}
+          {(hasInvalidRangeDraft(index, "min") || hasInvalidRangeDraft(index, "max")) && <p role="alert" className="text-xs text-red-300">Introduce un entero, decimal o fracción válida como 1/2.</p>}
+          {!hasInvalidRangeDraft(index, "min") && !hasInvalidRangeDraft(index, "max") && weapon.alcance_min > weapon.alcance_max && <p role="alert" className="text-xs text-red-300">El alcance mínimo no puede superar al máximo.</p>}
         </>}
-        {weapon.tipo_ataque === "Área" && <label className="block text-sm text-[#c8bea9]">Alcance<input type="number" min="0" step="1" value={weapon.alcance_max} onChange={(event) => {
-          const reach = Number(event.target.value) || 0;
-          updateWeapon(index, { alcance_min: reach, alcance_max: reach });
-        }} className={fieldClass} /></label>}
+        {weapon.tipo_ataque === "Área" && <label className="block text-sm text-[#c8bea9]">Alcance<input type="text" required pattern={weaponRangePattern} title="Introduce un entero, decimal o fracción como 1/2." value={rangeDrafts[rangeDraftKey(index, "max")] ?? formatWeaponRangeValue(weapon.alcance_max)} onChange={(event) => updateRangeInput(index, "max", event.target.value, true)} onBlur={() => finishRangeInput(index, "max")} aria-invalid={hasInvalidRangeDraft(index, "max")} className={fieldClass} /></label>}
+        {weapon.tipo_ataque === "Área" && hasInvalidRangeDraft(index, "max") && <p role="alert" className="text-xs text-red-300">Introduce un entero, decimal o fracción válida como 1/2.</p>}
         <fieldset>
           <legend className="text-sm text-[#c8bea9]">Dados</legend>
           <div className="mt-2 grid gap-3 sm:grid-cols-3">

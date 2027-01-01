@@ -158,6 +158,26 @@ function numberValue(value: unknown) {
   return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : 0;
 }
 
+export function parseWeaponRangeValue(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value !== "string") return null;
+
+  const text = value.trim();
+  const fraction = /^(\d+)\s*\/\s*(\d+)$/.exec(text);
+  if (fraction) {
+    const denominator = Number(fraction[2]);
+    return denominator > 0 ? Number(fraction[1]) / denominator : null;
+  }
+  if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(text)) return null;
+
+  const parsed = Number(text.replace(",", "."));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+export function formatWeaponRangeValue(value: number) {
+  return value === 0.5 ? "1/2" : String(value);
+}
+
 export function getUpgradeCategorySlug(value: string) {
   const slug = slugify(value);
   return UPGRADE_CATEGORIES.find((category) => category.slug === slug || slugify(category.label) === slug)?.slug ?? slug;
@@ -209,15 +229,18 @@ function parseWeaponDice(value: unknown): WeaponDice {
 
 function parseWeaponRange(value: unknown) {
   if (isRecord(value)) {
-    const min = numberValue(value.min ?? value.alcance_min);
-    return { min, max: numberValue(value.max ?? value.alcance_max ?? min) };
+    const min = parseWeaponRangeValue(value.min ?? value.alcance_min) ?? 0;
+    return { min, max: parseWeaponRangeValue(value.max ?? value.alcance_max ?? min) ?? min };
   }
   if (typeof value === "number") {
-    const reach = numberValue(value);
+    const reach = parseWeaponRangeValue(value) ?? 0;
     return { min: reach, max: reach };
   }
-  const numbers = typeof value === "string" ? value.match(/\d+/g)?.map(Number) ?? [] : [];
-  return { min: numberValue(numbers[0]), max: numberValue(numbers[1] ?? numbers[0]) };
+  const values = typeof value === "string"
+    ? value.match(/\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?|[.,]\d+/g)?.map(parseWeaponRangeValue) ?? []
+    : [];
+  const min = values[0] ?? 0;
+  return { min, max: values[1] ?? min };
 }
 
 function normalizeWeaponAttackType(value: unknown) {
@@ -246,8 +269,13 @@ export function parseUnitWeapons(value: unknown): UnitWeapon[] {
       ...extra
     } = weapon;
     const attackType = normalizeWeaponAttackType(tipo_ataque);
+    const explicitMin = parseWeaponRangeValue(alcance_min);
+    const explicitMax = parseWeaponRangeValue(alcance_max);
     const range = alcance_min !== undefined || alcance_max !== undefined
-      ? { min: numberValue(alcance_min), max: numberValue(alcance_max ?? alcance_min) }
+      ? {
+          min: explicitMin ?? 0,
+          max: explicitMax ?? explicitMin ?? 0,
+        }
       : parseWeaponRange(alcance);
     const normalizedRange = attackType === "Área"
       ? { min: range.max, max: range.max }
@@ -270,11 +298,11 @@ export function parseUnitWeapons(value: unknown): UnitWeapon[] {
 }
 
 export function getWeaponRangeLabel(weapon: Pick<UnitWeapon, "tipo_ataque" | "alcance_min" | "alcance_max">) {
-  if (weapon.tipo_ataque === "Área") return String(weapon.alcance_max);
+  if (weapon.tipo_ataque === "Área") return formatWeaponRangeValue(weapon.alcance_max);
   if (weapon.tipo_ataque !== "Ataque a distancia") return "";
   return weapon.alcance_min === weapon.alcance_max
-    ? String(weapon.alcance_min)
-    : `${weapon.alcance_min}–${weapon.alcance_max}`;
+    ? formatWeaponRangeValue(weapon.alcance_min)
+    : `${formatWeaponRangeValue(weapon.alcance_min)}–${formatWeaponRangeValue(weapon.alcance_max)}`;
 }
 
 export function getUnitMaxCopies(card: Pick<Card, "es_unica" | "nombre" | "datos">) {
