@@ -107,15 +107,6 @@ function getUnitRuleMessages(card: Card, units: ArmyEntry[], deck: CommandSlot[]
     const solitaryCard = cards.find((item) => item.id === existingSolitary.carta_id);
     messages.push(`No se pueden añadir otras unidades junto con «${solitaryCard?.nombre ?? existingSolitary.nombre}», que es Solitaria.`);
   }
-  const entourageOwners = cards.filter((item) =>
-    item.tipo_carta === "unidad" &&
-    item.id !== card.id &&
-    getCardReferenceIds(item.datos.sequito).includes(card.id),
-  );
-  const includedEntourageOwner = entourageOwners.find((owner) => otherUnits.some((unit) => unit.carta_id === owner.id));
-  if (entourageOwners.length && !includedEntourageOwner) {
-    messages.push(`«${card.nombre}» forma parte del séquito de «${entourageOwners[0].nombre}» y requiere incluir primero esa unidad.`);
-  }
   return messages;
 }
 
