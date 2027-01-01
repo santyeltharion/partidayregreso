@@ -78,6 +78,21 @@ export type Card = {
   datos: CardData;
 };
 
+export function getCardFactionSlugs(value: string | string[] | null | undefined): string[] {
+  let factions: unknown[] = [];
+  if (Array.isArray(value)) {
+    factions = value;
+  } else if (typeof value === "string" && value.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      factions = Array.isArray(parsed) ? parsed : value.split(",");
+    } catch {
+      factions = value.split(",");
+    }
+  }
+  return [...new Set(factions.filter((faction): faction is string => typeof faction === "string").map((faction) => faction.trim()).filter(Boolean))];
+}
+
 export type CardData = Record<string, unknown> & {
   comandante_asociado?: unknown;
   comandante_asociado_id?: unknown;
@@ -279,7 +294,7 @@ export function isCommanderUnit(card: Card) {
 export function getAssociatedCommanderCard(
   data: Record<string, unknown>,
   commanders: Card[],
-  preferredFaction?: string | null,
+  preferredFaction?: string | string[] | null,
 ) {
   const savedId = typeof data.comandante_asociado_id === "string"
     ? data.comandante_asociado_id.trim()
@@ -294,13 +309,16 @@ export function getAssociatedCommanderCard(
 
   const normalizedName = slugify(legacyValue);
   const matchingCommanders = commanders.filter((commander) => slugify(commander.nombre) === normalizedName);
-  return matchingCommanders.find((commander) => commander.faccion === preferredFaction) ?? matchingCommanders[0] ?? null;
+  const preferredFactions = getCardFactionSlugs(preferredFaction);
+  return matchingCommanders.find((commander) =>
+    getCardFactionSlugs(commander.faccion).some((faction) => preferredFactions.includes(faction)),
+  ) ?? matchingCommanders[0] ?? null;
 }
 
 export function getAssociatedCommanderLabel(
   data: Record<string, unknown>,
   commanders: Card[],
-  preferredFaction?: string | null,
+  preferredFaction?: string | string[] | null,
 ) {
   const commander = getAssociatedCommanderCard(data, commanders, preferredFaction);
   if (commander) return commander.nombre;

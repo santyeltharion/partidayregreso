@@ -12,6 +12,7 @@ import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import {
   getAssociatedCommanderLabel,
+  getCardFactionSlugs,
   getCardIconUrl,
   isCommanderUnit,
   type Card,
@@ -74,11 +75,12 @@ export function FullCardPickerPanel({
             const commanderLabel = card.tipo_carta === "mando"
               ? getAssociatedCommanderLabel(card.datos, commanders, card.faccion)
               : "";
+            const factionLabel = getCardFactionSlugs(card.faccion).join(", ");
             return <li key={card.id} className={`flex flex-col border bg-[#1a1915] p-4 ${reason && !selected ? "border-amber-500/30 opacity-75" : selected ? "border-[#d5b875]/70" : "border-[#a58b55]/25"}`}>
               <div className="flex items-start gap-3">
                 <FallbackIcon src={getCardIconUrl(card)} fallback={card.nombre.slice(0, 1)} className="h-12 w-12 shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#a58b55]">{isScenario ? scenarioSubtype : card.tipo_carta === "mando" ? "Carta de mando" : "Mejora"}{!isScenario && (card.faccion ? ` · ${card.faccion}` : " · Común")}</p>
+                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#a58b55]">{isScenario ? scenarioSubtype : card.tipo_carta === "mando" ? "Carta de mando" : "Mejora"}{!isScenario ? ` · ${factionLabel || "Común"}` : ""}</p>
                   <h3 className="mt-1 font-serif text-xl leading-tight text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3>
                   {isScenario
                     ? <p className="mt-1 text-xs capitalize text-[#d5b875]">{String(card.datos.modo ?? "ambos")}</p>

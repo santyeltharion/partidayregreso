@@ -16,7 +16,7 @@ import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
-import { CARD_TYPE_LABELS, CARD_TYPES, getAssociatedCommanderLabel, getCardIconUrl, getDefenseDieColor, getUnitMaxCopies, getUnitPortraitUrl, getWeaponRangeLabel, isCommanderUnit, parseUnitWeapons, type Army, type Card } from "@/lib/game-data";
+import { CARD_TYPE_LABELS, CARD_TYPES, getAssociatedCommanderLabel, getCardFactionSlugs, getCardIconUrl, getDefenseDieColor, getUnitMaxCopies, getUnitPortraitUrl, getWeaponRangeLabel, isCommanderUnit, parseUnitWeapons, type Army, type Card } from "@/lib/game-data";
 import { getSupabaseClient } from "@/lib/supabase";
 
 const COMMON_ARMY = "__common";
@@ -71,14 +71,14 @@ export default function CardsCatalogPage() {
 
   const selectedArmy = armies.find((army) => army.slug === selectedArmySlug);
   const isCommonSelected = selectedArmySlug === COMMON_ARMY;
-  const hasCommonCards = cards.some((card) => !card.faccion?.trim());
+  const hasCommonCards = cards.some((card) => getCardFactionSlugs(card.faccion).length === 0);
   const commanderCards = useMemo(() => cards.filter(isCommanderUnit), [cards]);
 
   const visibleCards = useMemo(() => cards.filter((card) => {
-    const cardFaction = card.faccion?.trim();
+    const cardFactions = getCardFactionSlugs(card.faccion);
     const belongsToArmy = isCommonSelected
-      ? !cardFaction
-      : !cardFaction || cardFaction === selectedArmySlug;
+      ? cardFactions.length === 0
+      : cardFactions.length === 0 || cardFactions.includes(selectedArmySlug ?? "");
     const matchesType = !type || card.tipo_carta === type;
     const commanderLabel = card.tipo_carta === "mando" ? getAssociatedCommanderLabel(card.datos, commanderCards, card.faccion) : "";
     const searchText = `${card.nombre} ${card.reglas_texto ?? ""} ${card.faccion ?? ""} ${commanderLabel} ${JSON.stringify(card.datos)}`.toLowerCase();

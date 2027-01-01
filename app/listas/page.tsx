@@ -15,6 +15,7 @@ import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import {
   CATEGORY_LABELS,
   CATEGORY_ICON_SLUGS,
+  getCardFactionSlugs,
   getAssociatedCommanderCard,
   getAssociatedCommanderLabel,
   getCardIconUrl,
@@ -71,8 +72,6 @@ const deckPriorities = [1, 1, 2, 2, 3, 3, 4] as const;
 const emptyDeck = (): CommandSlot[] => deckPriorities.map((prioridad) => ({ carta_id: "", nombre: "", prioridad }));
 const defaultName = "Nueva lista";
 const inputClass = "mt-2 w-full border border-[#a58b55]/40 bg-[#11110f] px-3 py-3 text-[#eee6d5] outline-none focus:border-[#d5b875]";
-const baseCommandCardName = "Órdenes Vigente";
-const baseCommandCardKeys = new Set(["ordenes-vigente", "ordenes-vigentes", "orden-vigente", "orden-vigentes"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -245,20 +244,6 @@ function getSelfRetainedUpgradeSlots(upgrades: Card[]) {
     }
   }
   return retained;
-}
-
-function isBaseCommandCard(card: Card) {
-  const values = [
-    card.nombre,
-    card.id,
-    card.datos.slug,
-    card.datos.slug_id,
-    card.datos.nombre_slug,
-    card.datos.identificador,
-  ];
-  return values.some((value) =>
-    typeof value === "string" && baseCommandCardKeys.has(slugify(value.replace(/\*/g, ""))),
-  );
 }
 
 function getSavedListErrorMessage(error: { code?: string; message: string }, action: string) {
@@ -441,10 +426,10 @@ export default function ListsPage() {
   const unitChoices = cards.filter((card) => {
     if (card.tipo_carta !== "unidad") return false;
     if (typeof card.datos.categoria !== "string") return false;
-    const cardFaction = card.faccion?.trim();
+    const cardFactions = getCardFactionSlugs(card.faccion);
     const declaredAllies = card.datos.aliados_de;
-    const factionAllowed = !cardFaction || cardFaction === factionSlug || (
-      alliedSlugs.includes(cardFaction) &&
+    const factionAllowed = !cardFactions.length || cardFactions.includes(factionSlug) || (
+      cardFactions.some((faction) => alliedSlugs.includes(faction)) &&
       (!Array.isArray(declaredAllies) || declaredAllies.length === 0 || declaredAllies.includes(factionSlug))
     );
     return showAllFactions || factionAllowed;
@@ -457,7 +442,6 @@ export default function ListsPage() {
     : [];
   const upgradeChoices = cards.filter((card) => card.tipo_carta === "mejora");
   const commandCards = cards.filter((card) => card.tipo_carta === "mando");
-  const defaultCommandCard = commandCards.find(isBaseCommandCard) ?? null;
   const commanderCards = cards.filter(isCommanderUnit);
   const listedCommanderIds = new Set(units.map((unit) => unit.carta_id).filter((cardId) => commanderCards.some((card) => card.id === cardId)));
   const hasAssociatedCommander = (commandCard: Card) => {
@@ -489,7 +473,8 @@ export default function ListsPage() {
     const unit = units[unitIndex];
     if (!unit) return "No se encuentra la unidad.";
     if (unit.mejoras.some((equipped) => equipped.carta_id === upgrade.id)) return "Ya equipada";
-    if (!showAllFactions && upgrade.faccion?.trim() && !allowedFactionSlugs.includes(upgrade.faccion.trim())) {
+    const upgradeFactions = getCardFactionSlugs(upgrade.faccion);
+    if (!showAllFactions && upgradeFactions.length && !upgradeFactions.some((faction) => allowedFactionSlugs.includes(faction))) {
       return "No compatible con la facción";
     }
 
@@ -554,12 +539,12 @@ export default function ListsPage() {
   }
 
   function getCommandUnavailableReason(commandCard: Card, slotIndex: number) {
-    if (isBaseCommandCard(commandCard)) return "Órdenes Vigente está incluida como carta base fija.";
     const slot = deck[slotIndex];
     if (!slot) return "No se encuentra la ranura del mazo.";
     const priority = Number(commandCard.datos.prioridad);
     if (priority !== slot.prioridad) return `Prioridad ${Number.isFinite(priority) ? priority : "no definida"}; esta ranura requiere prioridad ${slot.prioridad}.`;
-    if (commandCard.faccion?.trim() && !allowedFactionSlugs.includes(commandCard.faccion.trim())) {
+    const commandFactions = getCardFactionSlugs(commandCard.faccion);
+    if (commandFactions.length && !commandFactions.some((faction) => allowedFactionSlugs.includes(faction))) {
       return "No compatible con la facción de la lista.";
     }
     if (!hasAssociatedCommander(commandCard)) {
@@ -578,8 +563,8 @@ export default function ListsPage() {
   function getScenarioUnavailableReason(card: Card) {
     const cardMode = typeof card.datos.modo === "string" ? slugify(card.datos.modo) : "";
     if (cardMode && cardMode !== "ambos" && cardMode !== mode) return `No disponible para el modo ${mode}.`;
-    const cardFaction = card.faccion?.trim();
-    if (!showAllFactions && cardFaction && !allowedFactionSlugs.includes(cardFaction)) {
+    const cardFactions = getCardFactionSlugs(card.faccion);
+    if (!showAllFactions && cardFactions.length && !cardFactions.some((faction) => allowedFactionSlugs.includes(faction))) {
       return "No compatible con el ejército ni sus aliados.";
     }
     return "";
@@ -682,14 +667,14 @@ export default function ListsPage() {
     const warnings: string[] = [];
     for (const unit of units) {
       const card = cards.find((item) => item.id === unit.carta_id);
-      const cardFaction = card?.faccion?.trim();
-      if (!card || !cardFaction || cardFaction === factionSlug) continue;
+      const cardFactions = getCardFactionSlugs(card?.faccion);
+      if (!card || !cardFactions.length || cardFactions.includes(factionSlug)) continue;
       const declaredAllies = card.datos.aliados_de;
-      const factionIsAlly = alliedSlugs.includes(cardFaction);
+      const factionIsAlly = cardFactions.some((faction) => alliedSlugs.includes(faction));
       const cardAllowsAlly = !Array.isArray(declaredAllies) || declaredAllies.length === 0 || declaredAllies.includes(factionSlug);
       if (factionIsAlly && cardAllowsAlly) continue;
-      const allyFaction = armies.find((item) => item.slug === cardFaction);
-      warnings.push(`${unit.nombre} (${allyFaction?.nombre ?? cardFaction}) no tiene una alianza válida con ${mainArmy?.nombre ?? "este ejército"}.`);
+      const factionNames = cardFactions.map((slug) => armies.find((item) => item.slug === slug)?.nombre ?? slug);
+      warnings.push(`${unit.nombre} (${factionNames.join(", ")}) no tiene una alianza válida con ${mainArmy?.nombre ?? "este ejército"}.`);
     }
     return warnings;
   }
@@ -701,12 +686,6 @@ export default function ListsPage() {
   });
   const totalDeckCards = deck.filter((slot) => slot.carta_id).length;
   const firstEmptyCommandSlotIndex = deck.findIndex((slot) => !slot.carta_id);
-  const equippedCommandChips = deck.flatMap((slot, index) => {
-    if (!slot.carta_id || slot.carta_id === defaultCommandCard?.id) return [];
-    const card = cards.find((item) => item.id === slot.carta_id && item.tipo_carta === "mando");
-    if (card && isBaseCommandCard(card)) return [];
-    return [{ slot, card, index }];
-  });
 
   function listText() {
     const lines = [
@@ -772,8 +751,6 @@ export default function ListsPage() {
     const contenido: ListContent = {
       unidades: units,
       mazo_mando: deck,
-      carta_mando_base_id: defaultCommandCard?.id ?? currentContent?.carta_mando_base_id,
-      carta_mando_base_nombre: defaultCommandCard?.nombre ?? currentContent?.carta_mando_base_nombre ?? baseCommandCardName,
       ...(objectiveCardIds.length ? { objetivos_ids: objectiveCardIds, objetivo_id: objectiveCardIds[0] } : {}),
       ...(deploymentCardIds.length ? { despliegues_ids: deploymentCardIds, despliegue_id: deploymentCardIds[0] } : {}),
       ...(conditionCardIds.length ? { condiciones_ids: conditionCardIds } : {}),
@@ -1037,7 +1014,7 @@ export default function ListsPage() {
             return <li key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/20 bg-[#11110f] p-3">
               <button type="button" onClick={() => openCardDetails(card)} className="flex min-w-[220px] flex-1 items-center gap-3 text-left">
                 <FallbackIcon src={getUnitPortraitUrl(card) ?? `/iconos/categorias/${CATEGORY_ICON_SLUGS[unitPickerCategory]}.png`} fallback={card.nombre.slice(0, 1)} className="h-11 w-11" />
-                <span className="min-w-0"><span className="block text-[#e5d4ad]">{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{card.puntos} pt{card.faccion ? ` · ${armies.find((army) => army.slug === card.faccion)?.nombre ?? card.faccion}` : " · Común"}{copyLimit !== null ? ` · ${includedCopies}/${copyLimit} copias` : ""}</span>
+                <span className="min-w-0"><span className="block text-[#e5d4ad]">{card.nombre}{card.es_unica || card.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{card.puntos} pt{getCardFactionSlugs(card.faccion).length ? ` · ${getCardFactionSlugs(card.faccion).map((slug) => armies.find((army) => army.slug === slug)?.nombre ?? slug).join(", ")}` : " · Común"}{copyLimit !== null ? ` · ${includedCopies}/${copyLimit} copias` : ""}</span>
                   {card.datos.solitario === true && <span className="mt-1 inline-block border border-[#a58b55]/35 px-2 py-0.5 text-[10px] uppercase text-[#e2c47e]">Solitario</span>}
                 </span>
               </button>
@@ -1168,7 +1145,7 @@ export default function ListsPage() {
                   <p className="text-sm text-[#c8bea9]">Prioridad {slot.prioridad} · ranura {deck.slice(0, index + 1).filter((item) => item.prioridad === slot.prioridad).length}</p>
                   <button type="button" aria-haspopup="dialog" onClick={() => setCardPicker({ mode: "command", slotIndex: index })} className="mt-2 flex w-full items-center gap-3 border border-[#a58b55]/40 bg-[#11110f] px-3 py-3 text-left hover:border-[#d5b875]">
                     {selected && <FallbackIcon src={getCardIconUrl(selected)} fallback={selected.nombre.slice(0, 1)} className="h-10 w-10 shrink-0" />}
-                    {selected && armyIcon(armies.find((army) => army.slug === selected.faccion))}
+                    {selected && armyIcon(armies.find((army) => getCardFactionSlugs(selected.faccion).includes(army.slug)))}
                     <span className="min-w-0 flex-1 text-sm text-[#e5d4ad]">{selected?.nombre ?? "Elegir carta de mando"}</span>
                     <span className="text-xs text-[#d5b875]">Ver cartas</span>
                   </button>
