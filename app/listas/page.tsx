@@ -277,7 +277,6 @@ export default function ListsPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
   const [dataError, setDataError] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -345,39 +344,20 @@ export default function ListsPage() {
   }, [loadData]);
 
   useEffect(() => {
-    let active = true;
-    void Promise.resolve().then(() => {
-      try {
-        const rawBackup = window.localStorage.getItem(storageKey);
-        if (rawBackup) {
-          const backup: unknown = JSON.parse(rawBackup);
-          if (isRecord(backup)) {
-            if (typeof backup.name === "string") setName(backup.name);
-            if (backup.mode === "escaramuza" || backup.mode === "batalla") setMode(backup.mode);
-            if (typeof backup.factionSlug === "string") setFactionSlug(backup.factionSlug);
-            if (typeof backup.margin === "number") setMargin(Math.floor(Math.max(0, backup.margin)));
-            if (Array.isArray(backup.units)) setUnits(backup.units as ArmyEntry[]);
-            if (Array.isArray(backup.deck)) setDeck(backup.deck as CommandSlot[]);
-            if (Array.isArray(backup.objectiveCardIds)) setObjectiveCardIds(backup.objectiveCardIds.filter((value): value is string => typeof value === "string"));
-            else if (typeof backup.objectiveCardId === "string" && backup.objectiveCardId) setObjectiveCardIds([backup.objectiveCardId]);
-            if (Array.isArray(backup.deploymentCardIds)) setDeploymentCardIds(backup.deploymentCardIds.filter((value): value is string => typeof value === "string"));
-            else if (typeof backup.deploymentCardId === "string" && backup.deploymentCardId) setDeploymentCardIds([backup.deploymentCardId]);
-            if (Array.isArray(backup.conditionCardIds)) setConditionCardIds(backup.conditionCardIds.filter((value): value is string => typeof value === "string"));
-            if (typeof backup.notes === "string") setNotes(backup.notes);
-            if (typeof backup.armyId === "string" || backup.armyId === null) setArmyId(backup.armyId);
-          }
-        }
-      } catch {
-        if (active) setError("No se pudo leer el respaldo local de la lista.");
-      } finally {
-        if (active) setHydrated(true);
-      }
-    });
-    return () => { active = false; };
-  }, []);
+    const hasDraft = Boolean(
+      armyId ||
+      name !== defaultName ||
+      mode !== "escaramuza" ||
+      margin > 0 ||
+      units.length ||
+      deck.some((slot) => slot.carta_id) ||
+      objectiveCardIds.length ||
+      deploymentCardIds.length ||
+      conditionCardIds.length ||
+      notes.trim(),
+    );
+    if (!hasDraft) return;
 
-  useEffect(() => {
-    if (!hydrated) return;
     const backup: LocalBackup = {
       name, mode, factionSlug, margin, units, deck,
       objectiveCardIds, deploymentCardIds, conditionCardIds,
@@ -390,7 +370,7 @@ export default function ListsPage() {
     } catch {
       window.setTimeout(() => setError("No se pudo guardar el respaldo local. Comprueba el espacio disponible del navegador."), 0);
     }
-  }, [armyId, conditionCardIds, deck, deploymentCardIds, factionSlug, hydrated, margin, mode, name, notes, objectiveCardIds, units]);
+  }, [armyId, conditionCardIds, deck, deploymentCardIds, factionSlug, margin, mode, name, notes, objectiveCardIds, units]);
 
   const totalPoints = useMemo(() => units.reduce((total, unit) => total + unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0), 0), [units]);
   const categoryCounts = useMemo(() => units.reduce<Record<Category, number>>((counts, unit) => {
