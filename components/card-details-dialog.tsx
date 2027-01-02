@@ -12,6 +12,7 @@ import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import { getAssociatedCommanderLabel, getCardIconUrl, getLegacyCardBackText, getUnitMaxCopies, getWeaponRangeLabel, hasCardBack, isCommanderUnit, parseUnitWeapons, type Card } from "@/lib/game-data";
+import { getConvenienceAllyUnitNames, hasConvenienceAllies } from "@/lib/convenience-allies";
 import { SPECIAL_RULES } from "@/lib/special-rules";
 
 export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onClose }: {
@@ -45,6 +46,7 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
   const associatedCommander = card.tipo_carta === "mando"
     ? getAssociatedCommanderLabel(card.datos, cards.filter(isCommanderUnit), card.faccion)
     : "";
+  const convenienceAllyNames = getConvenienceAllyUnitNames(card.datos, cards);
 
   return (
     <div role="presentation" onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
@@ -119,12 +121,12 @@ export function CardDetailsDialog({ card, cards = [], equippedUpgrades = [], onC
               {isScenario
                 ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Cartas vinculadas" />
                 : <CardEscortList values={card.datos.sequito} cards={cards} />}
+              {(card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && hasConvenienceAllies(card.datos) && <p className="text-sm text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}
               {card.tipo_carta === "mejora" && <>
                 <AttackReserveSummary value={card.datos.reserva_ataque} />
                 {card.datos.descartable === true && <p className="inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Descartable</p>}
                 <UpgradeSlotSummary data={card.datos} />
                 <div className="flex flex-wrap gap-2 text-xs">
-                  {card.datos.aliados_conveniencia === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Aliados de conveniencia</span>}
                   {card.datos.es_comandante_campo === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Comandante de campo</span>}
                 </div>
                 <CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" />

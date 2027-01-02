@@ -17,6 +17,7 @@ import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
 import { CARD_TYPE_LABELS, CARD_TYPES, getAssociatedCommanderLabel, getCardFactionSlugs, getCardIconUrl, getDefenseDieColor, getUnitMaxCopies, getUnitPortraitUrl, getUnitValueLabel, getWeaponRangeLabel, isCommanderUnit, parseUnitWeapons, type Army, type Card } from "@/lib/game-data";
+import { getConvenienceAllyUnitNames, hasConvenienceAllies } from "@/lib/convenience-allies";
 import { getSupabaseClient } from "@/lib/supabase";
 
 const COMMON_ARMY = "__common";
@@ -176,6 +177,7 @@ export default function CardsCatalogPage() {
                 const scenarioIconUrl = card.tipo_carta === "batalla_escaramuza" ? getCardIconUrl(card) : null;
                 const isScenario = card.tipo_carta === "batalla_escaramuza";
                 const associatedCommander = card.tipo_carta === "mando" ? getAssociatedCommanderLabel(card.datos, commanderCards, card.faccion) : "";
+                const convenienceAllyNames = getConvenienceAllyUnitNames(card.datos, cards);
                 const attackIncrement = typeof card.datos.incrementos_ataque === "string" ? card.datos.incrementos_ataque : "";
                 const defenseIncrement = typeof card.datos.incrementos_defensa === "string" ? card.datos.incrementos_defensa : "";
                 const defenseDie = getDefenseDieColor(card.datos.tipo_dado_defensa);
@@ -192,18 +194,18 @@ export default function CardsCatalogPage() {
                     {isScenario
                       ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Cartas vinculadas" className="mt-4" />
                       : <CardEscortList values={card.datos.sequito} cards={cards} className="mt-4" />}
+                    {(card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && hasConvenienceAllies(card.datos) && <p className="mt-3 text-sm text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}
                     {card.tipo_carta === "mejora" && <>
                       <AttackReserveSummary value={card.datos.reserva_ataque} className="mt-4" />
                       {card.datos.descartable === true && <p className="mt-3 inline-flex border border-[#a58b55]/35 px-2 py-1 text-xs text-[#e2c47e]">Descartable</p>}
                       <UpgradeSlotSummary data={card.datos} className="mt-4" />
                       <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                        {card.datos.aliados_conveniencia === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Aliados de conveniencia</span>}
                         {card.datos.es_comandante_campo === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Comandante de campo</span>}
                       </div>
                       <CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-4" />
                     </>}
                     {!isScenario && (card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-4" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-4" />)}
-                    {!isScenario && Object.keys(card.datos ?? {}).length > 0 && <dl className="mt-4 grid grid-cols-2 gap-2 border-t border-[#a58b55]/20 pt-4 text-xs">{Object.entries(card.datos).filter(([key, value]) => value != null && value !== "" && !["armas", "reserva_ataque", "icono_url", "max_copias", "palabras_clave", "palabras_clave_que_anade", "palabras_clave_que_pierde", "reglas_especiales", "mejoras_slots", "ranuras_mejora", "depende_de", "imposible_si", "mejoras_permitidas", "tipo_dado_defensa", "incrementos_ataque", "incrementos_defensa", "resistencia", "defensa", "sequito", "cambios_ranuras", "otorga_ranuras", "incompatible_con", "aliados_conveniencia", "es_comandante_campo", "descartable", "restricciones", "es_heroe", "comandante_asociado", "comandante_asociado_id"].includes(key) && typeof value !== "object").slice(0, 8).map(([key, value]) => <div key={key}><dt className="text-[#817967]">{key === "valor" && card.tipo_carta === "unidad" ? getUnitValueLabel(card.datos) : key.replaceAll("_", " ")}</dt><dd className="mt-1 text-[#d1c5aa]">{typeof value === "boolean" ? value ? "Sí" : "No" : String(value)}</dd></div>)}</dl>}
+                    {!isScenario && Object.keys(card.datos ?? {}).length > 0 && <dl className="mt-4 grid grid-cols-2 gap-2 border-t border-[#a58b55]/20 pt-4 text-xs">{Object.entries(card.datos).filter(([key, value]) => value != null && value !== "" && !["armas", "reserva_ataque", "icono_url", "max_copias", "palabras_clave", "palabras_clave_que_anade", "palabras_clave_que_pierde", "reglas_especiales", "mejoras_slots", "ranuras_mejora", "depende_de", "imposible_si", "mejoras_permitidas", "tipo_dado_defensa", "incrementos_ataque", "incrementos_defensa", "resistencia", "defensa", "sequito", "cambios_ranuras", "otorga_ranuras", "incompatible_con", "aliados_conveniencia", "aliados_conveniencia_legacy", "es_comandante_campo", "descartable", "restricciones", "es_heroe", "comandante_asociado", "comandante_asociado_id"].includes(key) && typeof value !== "object").slice(0, 8).map(([key, value]) => <div key={key}><dt className="text-[#817967]">{key === "valor" && card.tipo_carta === "unidad" ? getUnitValueLabel(card.datos) : key.replaceAll("_", " ")}</dt><dd className="mt-1 text-[#d1c5aa]">{typeof value === "boolean" ? value ? "Sí" : "No" : String(value)}</dd></div>)}</dl>}
                     {card.tipo_carta === "unidad" && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#a58b55]/20 pt-4 text-xs text-[#c8bea9]"><span className="inline-flex items-center gap-2"><DieMarker color={defenseDie} shape="cuadrado" decorative />Defensa: {defenseDie === "rojo" ? "Rojo" : "Blanco"}</span>{attackIncrement && <span>Ataque: {attackIncrement}</span>}{defenseIncrement && <span>Incremento en defensa: {defenseIncrement}</span>}{card.datos.solitario === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Solitario</span>}</div>}
                     {weapons.length > 0 && <section className="mt-4 border-t border-[#a58b55]/20 pt-4"><h4 className="text-xs font-semibold uppercase tracking-wider text-[#d5b875]">Armas</h4><ul className="mt-2 space-y-3">{weapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-xs text-[#c8bea9]"><div className="flex flex-wrap items-center gap-2"><p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{getWeaponRangeLabel(weapon) ? ` (${getWeaponRangeLabel(weapon)})` : ""}</p>{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</div><div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>{weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}</li>)}</ul></section>}
                     <div className="mt-5 flex flex-wrap gap-2">

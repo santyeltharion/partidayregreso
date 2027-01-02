@@ -10,6 +10,7 @@ import { KeywordChips } from "@/components/keyword-chips";
 import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
+import { getConvenienceAllyUnitNames, hasConvenienceAllies } from "@/lib/convenience-allies";
 import {
   getAssociatedCommanderLabel,
   getCardFactionSlugs,
@@ -90,6 +91,7 @@ export function FullCardPickerPanel({
               ? getAssociatedCommanderLabel(card.datos, commanders, card.faccion)
               : "";
             const factionLabel = getCardFactionSlugs(card.faccion).join(", ");
+            const convenienceAllyNames = getConvenienceAllyUnitNames(card.datos, cards);
             return <li key={card.id} className={`flex flex-col border bg-[#1a1915] p-4 ${reason && !selected ? "border-amber-500/30 opacity-75" : selected ? "border-[#d5b875]/70" : "border-[#a58b55]/25"}`}>
               <div className="flex items-start gap-3">
                 <FallbackIcon src={getCardIconUrl(card)} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mando" || card.tipo_carta === "mejora" ? "portrait" : "default"} className="h-12 w-12 shrink-0" />
@@ -115,6 +117,7 @@ export function FullCardPickerPanel({
               <div className="mt-4 flex-1 space-y-3">
                 {!isScenario && card.reglas_texto && <p className="whitespace-pre-wrap text-sm leading-6 text-[#c8bea9]">{card.reglas_texto}</p>}
                 {!isScenario && <SpecialRulesSummary values={card.datos.reglas_especiales} />}
+                {(card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && hasConvenienceAllies(card.datos) && <p className="text-xs text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}
                 {card.tipo_carta === "mejora" ? <>
                   <UpgradeKeywordChanges data={card.datos} />
                   <AttackReserveSummary value={card.datos.reserva_ataque} />
@@ -123,7 +126,6 @@ export function FullCardPickerPanel({
                   <MandatoryEquipmentSummary data={card.datos} cards={cards} />
                   <CardEscortList values={card.datos.sequito} cards={cards} />
                   <CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" />
-                  {card.datos.aliados_conveniencia === true && <p className="text-xs text-[#d5b875]">Aliados de conveniencia</p>}
                   {card.datos.es_comandante_campo === true && <p className="text-xs text-[#d5b875]">Comandante de campo</p>}
                 </> : isScenario ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Cartas vinculadas" /> : <>
                   <KeywordChips values={card.datos.palabras_clave} />

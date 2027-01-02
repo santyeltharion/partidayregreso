@@ -39,6 +39,7 @@ import {
   UNIT_CATEGORIES,
   UPGRADE_CATEGORIES,
 } from "@/lib/game-data";
+import { getConvenienceAllyUnitNames, hasConvenienceAllies } from "@/lib/convenience-allies";
 import { getCardsPermissionHint, getSupabaseClient } from "@/lib/supabase";
 import { getEffectiveKeywords } from "@/lib/keywords";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
@@ -1085,6 +1086,7 @@ export default function ListsPage() {
                 const activeUpgradeTypeCandidate = upgradePickerTypes[unit.carta_id] ?? "";
                 const activeUpgradeType = (slots[activeUpgradeTypeCandidate] ?? 0) > 0 ? activeUpgradeTypeCandidate : "";
                 const effectiveKeywords = card ? getEffectiveKeywords(card.datos.palabras_clave, equippedUpgradeCards.map((upgrade) => upgrade.datos)) : [];
+                const convenienceAllyNames = card ? getConvenienceAllyUnitNames(card.datos, cards) : [];
                 const missingMandatoryEquipment = card ? getMissingMandatoryEquipment(card, equippedUpgradeCards, cards) : [];
                 const unitTotal = unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
                 const portraitUrl = card ? getUnitPortraitUrl(card) : null;
@@ -1098,6 +1100,7 @@ export default function ListsPage() {
                 return <li key={`${unit.carta_id}-${index}`} className={`border p-4 ${missingMandatoryEquipment.length || unitCopyLimitExceeded ? "border-red-500/70 bg-red-950/20" : "border-[#a58b55]/20 bg-[#11110f]"}`}>
                   <div><div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!card} onClick={() => card && openCardDetails(card, unit.mejoras.map((upgrade) => upgrade.carta_id))} className="flex min-w-[220px] flex-1 items-center gap-3 text-left disabled:cursor-default">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<span className="min-w-0"><span className="block text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</span>{card?.datos.solitario === true && <span className="mt-2 inline-flex border border-[#a58b55]/35 px-2 py-1 text-[10px] uppercase tracking-wide text-[#e2c47e]">Solitario</span>}</span></button><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>{card && <KeywordChips values={effectiveKeywords} className="ml-15 mt-2" />}</div>
                   {card && <CardEscortList values={card.datos.sequito} cards={cards} className="ml-15 mt-3" />}
+                  {card && hasConvenienceAllies(card.datos) && <p className="ml-15 mt-2 text-xs text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}
                   <div className="ml-15 mt-2 flex flex-wrap items-center gap-3 text-xs text-[#aaa18e]">
                     <span className="inline-flex items-center gap-2"><DieMarker color={defenseDie} shape="cuadrado" decorative />Defensa: {defenseDie === "rojo" ? "Rojo" : "Blanco"}</span>
                     {attackIncrement && <span>Ataque: {attackIncrement}</span>}
@@ -1133,6 +1136,7 @@ export default function ListsPage() {
                   {unit.mejoras.map((upgrade) => {
                     const upgradeCard = cards.find((item) => item.id === upgrade.carta_id);
                     const iconUrl = upgradeCard ? getCardIconUrl(upgradeCard) : `/iconos/mejoras/${getUpgradeCategorySlug(upgrade.tipo_mejora)}.png`;
+                    const convenienceAllyNames = upgradeCard ? getConvenienceAllyUnitNames(upgradeCard.datos, cards) : [];
                     return <div key={upgrade.carta_id} className="ml-10 mt-2 flex items-start gap-3 text-sm text-[#c8bea9]">
                       <FallbackIcon src={iconUrl} fallback={upgrade.nombre.slice(0, 1)} variant="portrait" className="h-9 w-9" />
                       <div className="min-w-0 flex-1">
@@ -1141,7 +1145,7 @@ export default function ListsPage() {
                         {upgradeCard && <AttackReserveSummary value={upgradeCard.datos.reserva_ataque} className="mt-2" />}
                         {upgradeCard?.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}
                         {upgradeCard && <UpgradeSlotSummary data={upgradeCard.datos} className="mt-1" />}
-                        {upgradeCard?.datos.aliados_conveniencia === true && <p className="mt-1 text-xs text-[#d5b875]">Aliados de conveniencia</p>}
+                        {upgradeCard && hasConvenienceAllies(upgradeCard.datos) && <p className="mt-1 text-xs text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}
                         {upgradeCard?.datos.es_comandante_campo === true && <p className="mt-1 text-xs text-[#d5b875]">Comandante de campo</p>}
                         {upgradeCard && <CardEscortList values={upgradeCard.datos.sequito} cards={cards} className="mt-2" />}
                         {upgradeCard && <CardEscortList values={upgradeCard.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />}

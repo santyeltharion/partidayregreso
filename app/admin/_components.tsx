@@ -47,6 +47,7 @@ import {
   WEAPON_ATTACK_TYPES,
 } from "@/lib/game-data";
 import { getCardsPermissionHint } from "@/lib/supabase";
+import { getConvenienceAllyUnitIds, getConvenienceAllyUnitNames, hasConvenienceAllies } from "@/lib/convenience-allies";
 
 type Props = { supabase: SupabaseClient };
 const bucketName = "imagenes-cartas";
@@ -526,6 +527,116 @@ function SearchableCardMultiSelect({
   );
 }
 
+function SearchableUnitMultiSelect({
+  units,
+  factions,
+  selectedIds,
+  onChange,
+  excludeId,
+  label = "Aliados de conveniencia",
+  description = "Selecciona unidades que pueden ser aliadas de conveniencia.",
+  legacySelected = false,
+  onClearLegacy,
+}: {
+  units: Card[];
+  factions: Army[];
+  selectedIds: string[];
+  onChange: (values: string[]) => void;
+  excludeId?: string | null;
+  label?: string;
+  description?: string;
+  legacySelected?: boolean;
+  onClearLegacy?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const normalizedIds = [...new Set(selectedIds.filter((unitId) => unitId && unitId !== excludeId))];
+  const selectableUnits = units.filter((unit) => unit.tipo_carta === "unidad" && unit.id !== excludeId);
+  const selectedUnitsById = new Map(selectableUnits.map((unit) => [unit.id, unit]));
+  const factionNames = (unit: Card) => getCardFactionSlugs(unit.faccion)
+    .map((slug) => factions.find((faction) => faction.slug === slug)?.nombre ?? slug);
+  const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+  const normalizedQuery = normalizeSearch(query.trim());
+  const filteredUnits = selectableUnits.filter((unit) =>
+    normalizeSearch(`${unit.nombre} ${factionNames(unit).join(" ")}`).includes(normalizedQuery),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (event.target instanceof Node && !dropdownRef.current?.contains(event.target)) setOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    searchRef.current?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  function toggle(unitId: string) {
+    const next = normalizedIds.includes(unitId)
+      ? normalizedIds.filter((selectedId) => selectedId !== unitId)
+      : [...normalizedIds, unitId];
+    onChange([...new Set(next.filter((selectedId) => selectedId !== excludeId))]);
+  }
+
+  return (
+    <div ref={dropdownRef} className="relative text-sm text-[#c8bea9]">
+      <span>{label}</span>
+      {description && <p className="mt-1 text-xs text-[#817967]">{description}</p>}
+      {(normalizedIds.length > 0 || legacySelected) && <ul aria-label="Unidades aliadas seleccionadas" className="mt-3 flex flex-wrap gap-2">
+        {normalizedIds.map((unitId) => {
+          const unit = selectedUnitsById.get(unitId);
+          const name = unit?.nombre ?? `Unidad no disponible · ${unitId.slice(0, 8)}`;
+          return <li key={unitId} className="inline-flex max-w-full items-center gap-2 border border-[#a58b55]/35 bg-[#11110f] px-2 py-1 text-xs text-[#e2c47e]">
+            <span className="truncate">{name}</span>
+            <button type="button" aria-label={`Quitar ${name}`} onClick={() => toggle(unitId)} className="text-red-300 hover:text-red-200">×</button>
+          </li>;
+        })}
+        {legacySelected && <li className="inline-flex items-center gap-2 border border-amber-500/30 bg-amber-950/20 px-2 py-1 text-xs text-amber-200">
+          Configuración anterior
+          {onClearLegacy && <button type="button" aria-label="Quitar configuración anterior" onClick={onClearLegacy} className="text-red-300 hover:text-red-200">×</button>}
+        </li>}
+      </ul>}
+      <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen((currentlyOpen) => !currentlyOpen); setQuery(""); }} className="mt-2 flex min-h-12 w-full items-center gap-2 border border-[#a58b55]/40 bg-[#11110f] px-3 py-2 text-left text-[#eee6d5]">
+        <span className="min-w-0 flex-1 truncate">{normalizedIds.length ? `${normalizedIds.length} unidad(es) seleccionada(s)` : "Selecciona unidades"}</span>
+        <span aria-hidden className="text-[#d5b875]">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && <div id={id} className="absolute left-0 right-0 z-40 mt-1 max-h-80 overflow-auto border border-[#a58b55]/50 bg-[#11110f] p-2 shadow-xl">
+        <label htmlFor={`${id}-search`} className="sr-only">Buscar unidad o ejército</label>
+        <input ref={searchRef} id={`${id}-search`} type="search" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por unidad o ejército..." className="mb-2 w-full border border-[#a58b55]/35 bg-[#1a1915] px-3 py-2 text-sm text-[#eee6d5] outline-none focus:border-[#d5b875]" />
+        {normalizedIds.length > 0 && <button type="button" onClick={() => onChange([])} className="mb-2 px-3 py-1 text-xs text-[#d5b875] hover:bg-[#29261f]">Quitar todas las unidades</button>}
+        <ul aria-label="Unidades disponibles">
+          {filteredUnits.map((unit) => {
+            const selected = normalizedIds.includes(unit.id);
+            const armies = factionNames(unit);
+            return <li key={unit.id}><button type="button" aria-pressed={selected} onClick={() => toggle(unit.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#29261f]">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{unit.nombre}</span>
+                <span className="block truncate text-xs text-[#817967]">{armies.join(", ") || "Común"}</span>
+              </span>
+              <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center border ${selected ? "border-[#c5a96b] bg-[#c5a96b] text-[#11110f]" : "border-[#a58b55]/40"}`}>{selected ? "✓" : ""}</span>
+            </button></li>;
+          })}
+          {!filteredUnits.length && <li className="px-3 py-2 text-[#817967]">No se encontraron unidades o ejércitos.</li>}
+        </ul>
+      </div>}
+    </div>
+  );
+}
+
 function MandatoryEquipmentEditor({ value, cards, onChange }: {
   value: MandatoryEquipment | null;
   cards: Card[];
@@ -917,6 +1028,7 @@ function emptyCardData(type: CardType) {
     data.depende_de = "";
     data.imposible_si = "";
     data.sequito = [];
+    data.aliados_conveniencia = [];
     data.es_aliado = false;
     data.es_contrapartida = false;
     data.tiene_defecto = false;
@@ -927,7 +1039,7 @@ function emptyCardData(type: CardType) {
   }
   if (type === "mejora") {
     data.cambios_ranuras = {};
-    data.aliados_conveniencia = false;
+    data.aliados_conveniencia = [];
     data.incompatible_con = [];
     data.es_comandante_campo = false;
     data.sequito = [];
@@ -1109,6 +1221,11 @@ export function CardsTab({ supabase }: Props) {
       ? [form.datos.sequito.trim()]
       : [];
   const entourageCards = cards.filter((card) => card.tipo_carta === "unidad" || card.tipo_carta === "mejora");
+  const convenienceAllyUnitIds = [...new Set(getConvenienceAllyUnitIds(form.datos.aliados_conveniencia)
+    .filter((unitId) => unitId !== editingId)
+    .filter((unitId) => !cards.some((card) => card.id === unitId) || cards.some((card) => card.id === unitId && card.tipo_carta === "unidad")))];
+  const hasLegacyConvenienceAllies = form.datos.aliados_conveniencia === true ||
+    form.datos.aliados_conveniencia_legacy === true;
   const specialRuleIds = Array.isArray(form.datos.reglas_especiales)
     ? form.datos.reglas_especiales.filter((value): value is string => typeof value === "string")
     : typeof form.datos.reglas_especiales === "string" && form.datos.reglas_especiales.trim()
@@ -1178,6 +1295,17 @@ export function CardsTab({ supabase }: Props) {
     setForm((current) => ({ ...current, datos: { ...current.datos, [key]: value } }));
   }
 
+  function updateConvenienceAllyUnits(values: string[]) {
+    const next = [...new Set(values.filter((unitId) =>
+      unitId !== editingId &&
+      (!cards.some((card) => card.id === unitId) || cards.some((card) => card.id === unitId && card.tipo_carta === "unidad")),
+    ))];
+    setForm((current) => ({
+      ...current,
+      datos: { ...current.datos, aliados_conveniencia: next, aliados_conveniencia_legacy: false },
+    }));
+  }
+
   function setHasBack(enabled: boolean) {
     setForm((current) => {
       const datos: Record<string, unknown> = { ...current.datos, tiene_reverso: enabled };
@@ -1244,6 +1372,9 @@ export function CardsTab({ supabase }: Props) {
       parsed.depende_de = typeof form.datos.depende_de === "string" && form.datos.depende_de ? form.datos.depende_de : null;
       parsed.imposible_si = typeof form.datos.imposible_si === "string" && form.datos.imposible_si ? form.datos.imposible_si : null;
       parsed.sequito = entourageIds;
+      parsed.aliados_conveniencia = convenienceAllyUnitIds;
+      if (hasLegacyConvenienceAllies) parsed.aliados_conveniencia_legacy = true;
+      else delete parsed.aliados_conveniencia_legacy;
       parsed.es_aliado = Boolean(form.datos.es_aliado);
       parsed.es_contrapartida = Boolean(form.datos.es_contrapartida);
       parsed.tiene_defecto = Boolean(form.datos.tiene_defecto);
@@ -1272,7 +1403,9 @@ export function CardsTab({ supabase }: Props) {
       parsed.otorga_ranuras = Object.entries(slotChanges).flatMap(([slug, count]) =>
         Array.from({ length: Math.max(0, count) }, () => slug),
       );
-      parsed.aliados_conveniencia = form.datos.aliados_conveniencia === true;
+      parsed.aliados_conveniencia = convenienceAllyUnitIds;
+      if (hasLegacyConvenienceAllies) parsed.aliados_conveniencia_legacy = true;
+      else delete parsed.aliados_conveniencia_legacy;
       parsed.incompatible_con = incompatibleCardIds;
       parsed.es_comandante_campo = form.datos.es_comandante_campo === true;
       parsed.sequito = entourageIds;
@@ -1573,6 +1706,17 @@ export function CardsTab({ supabase }: Props) {
                   emptyLabel="Sin cartas seleccionadas"
                   clearLabel="Quitar todas las cartas del séquito"
                 />
+                <SearchableUnitMultiSelect
+                  units={unitCards}
+                  factions={factions}
+                  selectedIds={convenienceAllyUnitIds}
+                  onChange={updateConvenienceAllyUnits}
+                  excludeId={form.tipo_carta === "unidad" ? editingId : null}
+                  label="Aliados de conveniencia"
+                  description="Selecciona una o varias unidades aliadas de conveniencia."
+                  legacySelected={hasLegacyConvenienceAllies}
+                  onClearLegacy={() => updateConvenienceAllyUnits(convenienceAllyUnitIds)}
+                />
                 <p className="text-xs text-[#817967]">La dependencia requiere que la unidad elegida ya esté en la lista. La incompatibilidad también comprueba mejoras y cartas del mazo de mando.</p>
               </section>
               <SpecialRulesPicker selectedIds={specialRuleIds} onChange={(ruleIds) => updateDataValue("reglas_especiales", ruleIds)} />
@@ -1638,10 +1782,16 @@ export function CardsTab({ supabase }: Props) {
               </label>
               <section className="space-y-4 border-t border-[#a58b55]/20 pt-4">
                 <h3 className="font-serif text-lg text-[#d5b875]">Reglas de mejora</h3>
-                <label className="flex items-center justify-between gap-3 border border-[#a58b55]/20 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
-                  <span>Aliados de conveniencia</span>
-                  <input type="checkbox" checked={form.datos.aliados_conveniencia === true} onChange={(event) => updateDataValue("aliados_conveniencia", event.target.checked)} />
-                </label>
+                <SearchableUnitMultiSelect
+                  units={unitCards}
+                  factions={factions}
+                  selectedIds={convenienceAllyUnitIds}
+                  onChange={updateConvenienceAllyUnits}
+                  label="Aliados de conveniencia"
+                  description="Selecciona una o varias unidades aliadas de conveniencia."
+                  legacySelected={hasLegacyConvenienceAllies}
+                  onClearLegacy={() => updateConvenienceAllyUnits(convenienceAllyUnitIds)}
+                />
                 <label className="flex items-center justify-between gap-3 border border-[#a58b55]/20 bg-[#11110f] px-3 py-3 text-sm text-[#c8bea9]">
                   <span>Comandante de campo</span>
                   <input type="checkbox" checked={form.datos.es_comandante_campo === true} onChange={(event) => updateDataValue("es_comandante_campo", event.target.checked)} />
@@ -1694,12 +1844,13 @@ export function CardsTab({ supabase }: Props) {
           const cardIcon = card.tipo_carta === "mejora" || card.tipo_carta === "mando" || card.tipo_carta === "batalla_escaramuza" ? getCardIconUrl(card) : null;
           const cardFactions = getCardFactionSlugs(card.faccion);
           const cardFactionNames = cardFactions.map((slug) => factions.find((faction) => faction.slug === slug)?.nombre ?? slug);
+          const convenienceAllyNames = getConvenienceAllyUnitNames(card.datos, cards);
           const factionIcon = factions.find((f) => cardFactions.includes(f.slug));
           return <article key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-4">
             {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !cardIcon && card.tipo_carta !== "mando" && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
             {(cardIcon || card.tipo_carta === "mando" || card.tipo_carta === "batalla_escaramuza") && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? "portrait" : "default"} className="h-14 w-14" />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
-            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}{card.tipo_carta === "batalla_escaramuza" ? ` · ${String(card.datos.subtipo ?? "escenario")} · ${String(card.datos.modo ?? "ambos")}` : ` · ${cardFactionNames.join(", ") || "Común"}${card.tipo_carta !== "mando" ? ` · ${card.puntos} pt` : ""}`}{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null && ` · Máx. ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}`}</p>{card.tipo_carta === "batalla_escaramuza" ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Vinculadas" className="mt-2" /> : card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-2" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}{card.tipo_carta !== "batalla_escaramuza" && (card.tipo_carta === "mando" || card.tipo_carta === "mejora") && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{card.tipo_carta === "mejora" && <><AttackReserveSummary value={card.datos.reserva_ataque} className="mt-2" />{card.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}<UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.aliados_conveniencia === true && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia</p>}{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}{card.tipo_carta === "batalla_escaramuza" ? ` · ${String(card.datos.subtipo ?? "escenario")} · ${String(card.datos.modo ?? "ambos")}` : ` · ${cardFactionNames.join(", ") || "Común"}${card.tipo_carta !== "mando" ? ` · ${card.puntos} pt` : ""}`}{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null && ` · Máx. ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}`}</p>{card.tipo_carta === "batalla_escaramuza" ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Vinculadas" className="mt-2" /> : card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-2" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}{card.tipo_carta !== "batalla_escaramuza" && (card.tipo_carta === "mando" || card.tipo_carta === "mejora") && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{(card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && hasConvenienceAllies(card.datos) && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}{card.tipo_carta === "mejora" && <><AttackReserveSummary value={card.datos.reserva_ataque} className="mt-2" />{card.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}<UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>
         <Status error={error} success={success} />

@@ -94,6 +94,8 @@ export function getCardFactionSlugs(value: string | string[] | null | undefined)
 }
 
 export type CardData = Record<string, unknown> & {
+  aliados_conveniencia?: string[] | string | boolean;
+  aliados_conveniencia_legacy?: boolean;
   comandante_asociado?: unknown;
   comandante_asociado_id?: unknown;
   cartas_vinculadas?: unknown;
