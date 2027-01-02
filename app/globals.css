@@ -24,3 +24,71 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body.printing-list * {
+    visibility: hidden !important;
+  }
+
+  body.printing-list #list-print-view,
+  body.printing-list #list-print-view * {
+    visibility: visible !important;
+  }
+
+  body.printing-list #list-print-view {
+    position: absolute;
+    inset: 0;
+    display: block !important;
+    width: 100%;
+    color: #171717;
+    background: #fff;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 10pt;
+  }
+
+  #list-print-view h1 {
+    margin: 0 0 4pt;
+    font-size: 20pt;
+  }
+
+  #list-print-view h2 {
+    margin: 16pt 0 6pt;
+    border-bottom: 1px solid #999;
+    padding-bottom: 3pt;
+    font-size: 13pt;
+  }
+
+  #list-print-view p,
+  #list-print-view ul {
+    margin: 4pt 0;
+  }
+
+  #list-print-view .print-unit-groups,
+  #list-print-view .print-counterparts {
+    list-style: none;
+    padding: 0;
+  }
+
+  #list-print-view .print-unit-groups > li {
+    margin: 8pt 0;
+    break-inside: avoid;
+  }
+
+  #list-print-view .print-unit-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12pt;
+    border-bottom: 1px solid #ddd;
+    padding: 5pt 0;
+  }
+
+  #list-print-view .print-counterparts {
+    margin-left: 18pt;
+    border-left: 2px solid #999;
+    padding-left: 10pt;
+  }
+}

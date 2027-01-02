@@ -22,6 +22,7 @@ import {
   getCardIconUrl,
   getAssociatedDefectCards,
   getEffectiveUpgradeSlotCounts,
+  getUnitDependencyCard,
   getMandatoryEquipment,
   getUpgradeCategorySlug,
   getUpgradeSlotChanges,
@@ -29,6 +30,7 @@ import {
   getUnitPortraitUrl,
   getUnitMaxCopies,
   isCommanderUnit,
+  isCounterpartUnit,
   getWeaponRangeLabel,
   LIST_LIMITS,
   parseUnitWeapons,
@@ -89,9 +91,14 @@ function armyIcon(army: Army | undefined) {
 function getUnitRuleMessages(card: Card, units: ArmyEntry[], deck: CommandSlot[], cards: Card[], currentUnitIndex?: number) {
   const messages: string[] = [];
   const otherUnits = currentUnitIndex === undefined ? units : units.filter((_, index) => index !== currentUnitIndex);
-  const dependencyId = typeof card.datos.depende_de === "string" ? card.datos.depende_de : "";
-  if (dependencyId && !otherUnits.some((unit) => unit.carta_id === dependencyId)) {
-    const dependency = cards.find((item) => item.id === dependencyId);
+  const dependencyReference = card.datos.depende_de;
+  const hasDependency = typeof dependencyReference === "string"
+    ? Boolean(dependencyReference.trim())
+    : Array.isArray(dependencyReference) || isRecord(dependencyReference);
+  const dependency = getUnitDependencyCard(card, cards);
+  if (hasDependency && !otherUnits.some((unit) =>
+    unit.carta_id === dependency?.id || (typeof dependencyReference === "string" && unit.carta_id === dependencyReference.trim()),
+  )) {
     messages.push(`Debe incluir «${dependency?.nombre ?? "la unidad requerida"}» antes de añadir esta unidad.`);
   }
 
@@ -158,6 +165,40 @@ function getUnitCopyLimitMessage(card: Card, units: ArmyEntry[]) {
   return count >= limit ? `El máximo permitido para «${card.nombre}» es ${limit} copia(s).` : "";
 }
 
+type GroupedListUnit = { unit: ArmyEntry; index: number; parentIndex: number | null };
+
+function getCounterpartParentIndex(unitIndex: number, units: ArmyEntry[], cards: Card[]) {
+  const unit = units[unitIndex];
+  const unitCard = cards.find((card) => card.id === unit?.carta_id);
+  if (!unitCard || !isCounterpartUnit(unitCard)) return null;
+  const parentCard = getUnitDependencyCard(unitCard, cards);
+  if (!parentCard || parentCard.id === unitCard.id || isCounterpartUnit(parentCard)) return null;
+  const parentIndex = units.findIndex((entry, index) => index !== unitIndex && entry.carta_id === parentCard.id);
+  return parentIndex >= 0 ? parentIndex : null;
+}
+
+function getGroupedListUnits(units: ArmyEntry[], cards: Card[]): GroupedListUnit[] {
+  const roots: GroupedListUnit[] = [];
+  const childrenByParent = new Map<number, GroupedListUnit[]>();
+
+  units.forEach((unit, index) => {
+    const parentIndex = getCounterpartParentIndex(index, units, cards);
+    if (parentIndex === null) {
+      roots.push({ unit, index, parentIndex: null });
+      return;
+    }
+    const children = childrenByParent.get(parentIndex) ?? [];
+    children.push({ unit, index, parentIndex });
+    childrenByParent.set(parentIndex, children);
+  });
+
+  return roots.flatMap((root) => [root, ...(childrenByParent.get(root.index) ?? [])]);
+}
+
+function getUnitEntryPoints(unit: ArmyEntry) {
+  return unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
+}
+
 function getEntourageExemptUnitIndexes(units: ArmyEntry[], cards: Card[]) {
   const exemptIndexes = new Set<number>();
   const exemptedCardIds = new Set<string>();
@@ -194,9 +235,11 @@ function getEntourageExemptUnitIndexes(units: ArmyEntry[], cards: Card[]) {
         (card.id === reference || slugify(card.nombre) === normalizedReference),
       );
       const targetCardIds = new Set(targetCards.map((card) => card.id));
-      const targetIndex = units.findIndex((unit, index) =>
-        index !== ownerIndex && targetCardIds.has(unit.carta_id) && !exemptIndexes.has(index),
-      );
+      const targetIndex = units.findIndex((unit, index) => {
+        if (index === ownerIndex || !targetCardIds.has(unit.carta_id) || exemptIndexes.has(index)) return false;
+        const targetCard = cards.find((card) => card.id === unit.carta_id);
+        return Boolean(targetCard && !isCounterpartUnit(targetCard));
+      });
       if (targetIndex < 0) continue;
       const targetCardId = units[targetIndex].carta_id;
       if (exemptedCardIds.has(targetCardId)) continue;
@@ -421,15 +464,20 @@ export default function ListsPage() {
   }, [armyId, conditionCardIds, deck, deploymentCardIds, factionSlug, margin, mode, name, notes, objectiveCardIds, units]);
 
   const totalPoints = useMemo(() => units.reduce((total, unit) => total + unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0), 0), [units]);
-  const categoryCounts = useMemo(() => units.reduce<Record<Category, number>>((counts, unit) => {
-    counts[unit.categoria] += 1;
+  const groupedListUnits = useMemo(() => getGroupedListUnits(units, cards), [cards, units]);
+  const counterpartUnitIndexes = useMemo(() => new Set(units.flatMap((unit, index) => {
+    const card = cards.find((item) => item.id === unit.carta_id);
+    return isCounterpartUnit(card) ? [index] : [];
+  })), [cards, units]);
+  const categoryCounts = useMemo(() => units.reduce<Record<Category, number>>((counts, unit, index) => {
+    if (!counterpartUnitIndexes.has(index)) counts[unit.categoria] += 1;
     return counts;
-  }, { comandante: 0, basica: 0, especial: 0, apoyo: 0, pesada: 0 }), [units]);
+  }, { comandante: 0, basica: 0, especial: 0, apoyo: 0, pesada: 0 }), [counterpartUnitIndexes, units]);
   const entourageExemptIndexes = useMemo(() => getEntourageExemptUnitIndexes(units, cards), [cards, units]);
   const entourageExemptCounts = useMemo(() => units.reduce<Record<Category, number>>((counts, unit, index) => {
-    if (entourageExemptIndexes.has(index)) counts[unit.categoria] += 1;
+    if (!counterpartUnitIndexes.has(index) && entourageExemptIndexes.has(index)) counts[unit.categoria] += 1;
     return counts;
-  }, { comandante: 0, basica: 0, especial: 0, apoyo: 0, pesada: 0 }), [entourageExemptIndexes, units]);
+  }, { comandante: 0, basica: 0, especial: 0, apoyo: 0, pesada: 0 }), [counterpartUnitIndexes, entourageExemptIndexes, units]);
   const unitCopyLimitWarnings = useMemo(() => {
     const countById = new Map<string, number>();
     for (const unit of units) countById.set(unit.carta_id, (countById.get(unit.carta_id) ?? 0) + 1);
@@ -631,7 +679,20 @@ export default function ListsPage() {
   }
 
   function removeUnit(index: number) {
-    setUnits((current) => current.filter((_, unitIndex) => unitIndex !== index));
+    setUnits((current) => {
+      const removedUnit = current[index];
+      if (!removedUnit) return current;
+      const removedCard = cards.find((card) => card.id === removedUnit.carta_id);
+      const isLastParentCopy = !isCounterpartUnit(removedCard) &&
+        !current.some((unit, unitIndex) => unitIndex !== index && unit.carta_id === removedUnit.carta_id);
+      return current.filter((unit, unitIndex) => {
+        if (unitIndex === index) return false;
+        if (!isLastParentCopy) return true;
+        const unitCard = cards.find((card) => card.id === unit.carta_id);
+        if (!unitCard || !isCounterpartUnit(unitCard)) return true;
+        return getUnitDependencyCard(unitCard, cards)?.id !== removedUnit.carta_id;
+      });
+    });
     setCardPicker(null);
   }
 
@@ -700,12 +761,20 @@ export default function ListsPage() {
   });
   const totalDeckCards = deck.filter((slot) => slot.carta_id).length;
 
+  function getCounterpartGroupPoints(parentIndex: number) {
+    return groupedListUnits
+      .filter((entry) => entry.parentIndex === parentIndex)
+      .reduce((total, entry) => total + getUnitEntryPoints(entry.unit), 0);
+  }
+
   function listText() {
     const lines = [
       `${name} — ${mainArmy?.nombre ?? "Ejército"} (${mode}, ${totalPoints}/${basePoints}+${margin} pt)`,
       "",
       "UNIDADES",
-      ...units.map((unit) => `- ${unit.nombre} (${CATEGORY_LABELS[unit.categoria]}): ${unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0)} pt${unit.mejoras.length ? `; mejoras: ${unit.mejoras.map((upgrade) => upgrade.nombre).join(", ")}` : ""}`),
+      ...groupedListUnits.map(({ unit, index, parentIndex }) =>
+        `${parentIndex === null ? "- " : "  ↳ "}${parentIndex === null ? "" : "Contrapartida: "}${unit.nombre} (${CATEGORY_LABELS[unit.categoria]}): ${getUnitEntryPoints(unit)} pt${parentIndex === null && getCounterpartGroupPoints(index) > 0 ? ` · Grupo: ${getUnitEntryPoints(unit) + getCounterpartGroupPoints(index)} pt` : ""}${unit.mejoras.length ? `; mejoras: ${unit.mejoras.map((upgrade) => upgrade.nombre).join(", ")}` : ""}`,
+      ),
       "",
       "MAZO DE MANDO",
       ...deck.filter((slot) => slot.carta_id).map((slot) => `- Prioridad ${slot.prioridad}: ${slot.nombre}`),
@@ -735,6 +804,14 @@ export default function ListsPage() {
     anchor.download = `${name.trim().replace(/[^a-zA-Z0-9-_]+/g, "-") || "lista"}.txt`;
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  function exportPdf() {
+    const body = document.body;
+    const cleanup = () => body.classList.remove("printing-list");
+    body.classList.add("printing-list");
+    window.addEventListener("afterprint", cleanup, { once: true });
+    window.print();
   }
 
   function validateBeforeSave() {
@@ -1070,7 +1147,7 @@ export default function ListsPage() {
             <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
               <h2 className="font-serif text-2xl text-[#e5d4ad]">Unidades</h2>
               <label className="mt-4 flex items-center gap-2 text-xs text-[#aaa18e]"><input type="checkbox" checked={showAllFactions} onChange={(e) => setShowAllFactions(e.target.checked)} />Incluir cartas de ejércitos no aliados (se mostrarán avisos)</label>
-              {units.length ? <ul className="mt-5 space-y-3">{units.map((unit, index) => {
+              {units.length ? <ul className="mt-5 space-y-3">{groupedListUnits.map(({ unit, index, parentIndex }) => {
                 const card = cards.find((item) => item.id === unit.carta_id);
                 const associatedDefects = card ? getAssociatedDefectCards(card, cards) : [];
                 const equippedUpgradeCards = unit.mejoras
@@ -1091,7 +1168,8 @@ export default function ListsPage() {
                 const effectiveKeywords = card ? getEffectiveKeywords(card.datos.palabras_clave, equippedUpgradeCards.map((upgrade) => upgrade.datos)) : [];
                 const convenienceAllyNames = card ? getConvenienceAllyUnitNames(card.datos, cards) : [];
                 const missingMandatoryEquipment = card ? getMissingMandatoryEquipment(card, equippedUpgradeCards, cards) : [];
-                const unitTotal = unit.puntos + unit.mejoras.reduce((sum, upgrade) => sum + upgrade.puntos, 0);
+                const unitTotal = getUnitEntryPoints(unit);
+                const counterpartGroupPoints = parentIndex === null ? getCounterpartGroupPoints(index) : 0;
                 const portraitUrl = card ? getUnitPortraitUrl(card) : null;
                 const weapons = card ? parseUnitWeapons(card.datos.armas) : [];
                 const attackIncrement = typeof card?.datos.incrementos_ataque === "string" ? card.datos.incrementos_ataque : "";
@@ -1100,8 +1178,8 @@ export default function ListsPage() {
                 const unitMaxCopies = card ? getUnitMaxCopies(card) : null;
                 const unitCopies = units.filter((entry) => entry.carta_id === unit.carta_id).length;
                 const unitCopyLimitExceeded = unitMaxCopies !== null && unitCopies > unitMaxCopies;
-                return <li key={`${unit.carta_id}-${index}`} className={`border p-4 ${missingMandatoryEquipment.length || unitCopyLimitExceeded ? "border-red-500/70 bg-red-950/20" : "border-[#a58b55]/20 bg-[#11110f]"}`}>
-                  <div><div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!card} onClick={() => card && openCardDetails(card, unit.mejoras.map((upgrade) => upgrade.carta_id))} className="flex min-w-[220px] flex-1 items-center gap-3 text-left disabled:cursor-default">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<span className="min-w-0"><span className="block text-[#e5d4ad]">{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras</span>{card?.datos.solitario === true && <span className="mt-2 inline-flex border border-[#a58b55]/35 px-2 py-1 text-[10px] uppercase tracking-wide text-[#e2c47e]">Solitario</span>}</span></button><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>{card && <KeywordChips values={effectiveKeywords} className="ml-15 mt-2" />}</div>
+                return <li key={`${unit.carta_id}-${index}`} className={`border p-4 ${parentIndex !== null ? "ml-8 border-l-2 border-l-[#d5b875]/50 pl-4" : ""} ${missingMandatoryEquipment.length || unitCopyLimitExceeded ? "border-red-500/70 bg-red-950/20" : "border-[#a58b55]/20 bg-[#11110f]"}`}>
+                  <div><div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!card} onClick={() => card && openCardDetails(card, unit.mejoras.map((upgrade) => upgrade.carta_id))} className="flex min-w-[220px] flex-1 items-center gap-3 text-left disabled:cursor-default">{portraitUrl ? <Image src={portraitUrl} alt={`Icono de ${unit.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 rounded-full border border-[#a58b55]/50 object-cover" /> : <FallbackIcon src={`/iconos/categorias/${CATEGORY_ICON_SLUGS[unit.categoria]}.png`} fallback={CATEGORY_LABELS[unit.categoria].slice(0, 1)} className="h-12 w-12" />}<span className="min-w-0"><span className="block text-[#e5d4ad]">{parentIndex !== null ? "↳ Contrapartida · " : ""}{unit.nombre}{card?.es_unica || unit.nombre.includes("*") ? " *" : ""}</span><span className="block text-xs text-[#a58b55]">{CATEGORY_LABELS[unit.categoria]} · {unitTotal} pt · {unit.mejoras.length}/{totalSlots} ranuras{counterpartGroupPoints > 0 ? ` · Grupo ${unitTotal + counterpartGroupPoints} pt` : ""}</span>{card?.datos.solitario === true && <span className="mt-2 inline-flex border border-[#a58b55]/35 px-2 py-1 text-[10px] uppercase tracking-wide text-[#e2c47e]">Solitario</span>}</span></button><button type="button" onClick={() => removeUnit(index)} className="text-sm text-red-300">Quitar</button></div>{card && <KeywordChips values={effectiveKeywords} className="ml-15 mt-2" />}</div>
                   {card && <CardEscortList values={card.datos.sequito} cards={cards} className="ml-15 mt-3" />}
                   {card && hasConvenienceAllies(card.datos) && <p className="ml-15 mt-2 text-xs text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}
                   <div className="ml-15 mt-2 flex flex-wrap items-center gap-3 text-xs text-[#aaa18e]">
@@ -1250,13 +1328,42 @@ export default function ListsPage() {
             <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
               <h2 className="font-serif text-xl text-[#e5d4ad]">Guardar y compartir</h2>
               <label className="mt-4 block text-sm text-[#c8bea9]">Notas<textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className={inputClass} /></label>
-              <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={() => void copyList()} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Copiar texto</button><button type="button" onClick={exportList} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Exportar .txt</button><button type="button" onClick={() => void saveList()} disabled={saving} className="bg-[#c5a96b] px-4 py-2 text-sm font-semibold text-[#11110f] disabled:opacity-50">{saving ? "Guardando..." : armyId ? "Guardar cambios" : "Guardar en Supabase"}</button></div>
+              <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={() => void copyList()} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Copiar texto</button><button type="button" onClick={exportList} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]">Exportar .txt</button><button type="button" onClick={exportPdf} className="border border-[#a58b55]/40 px-3 py-2 text-sm text-[#d5b875]" title="Abre el diálogo de impresión; selecciona Guardar como PDF.">Exportar PDF</button><button type="button" onClick={() => void saveList()} disabled={saving} className="bg-[#c5a96b] px-4 py-2 text-sm font-semibold text-[#11110f] disabled:opacity-50">{saving ? "Guardando..." : armyId ? "Guardar cambios" : "Guardar en Supabase"}</button></div>
               {armyId && <button type="button" onClick={() => void deleteSavedList()} className="mt-3 text-sm text-red-300">Borrar esta lista guardada</button>}
               <div className="mt-5 border-t border-[#a58b55]/20 pt-4"><label className="block text-sm text-[#c8bea9]">Cargar lista guardada<select defaultValue="" onChange={(e) => { const selected = savedLists.find((item) => item.id === e.target.value); if (selected) loadSavedList(selected); }} className={inputClass}><option value="">Selecciona una lista</option>{savedLists.map((item) => <option key={item.id} value={item.id}>{item.nombre} · {item.faccion} · {item.modo}</option>)}</select></label><button type="button" onClick={loadBackup} className="mt-3 text-sm text-[#d5b875]">Restaurar respaldo de este navegador</button></div>
             </section>
           </aside>
         </section>
       </main>
+      <section id="list-print-view" className="hidden" aria-label="Versión imprimible de la lista">
+        <h1>{name || "Lista"}</h1>
+        <p>{mainArmy?.nombre ?? "Ejército"} · {mode === "batalla" ? "Batalla" : "Escaramuza"} · {totalPoints} / {allowedPoints} pt</p>
+        <h2>Unidades</h2>
+        <ul className="print-unit-groups">
+          {groupedListUnits.filter((entry) => entry.parentIndex === null).map((parent) => {
+            const children = groupedListUnits.filter((entry) => entry.parentIndex === parent.index);
+            return <li key={`${parent.unit.carta_id}-${parent.index}`}>
+              <div className="print-unit-row">
+                <span><strong>{parent.unit.nombre}</strong> · {CATEGORY_LABELS[parent.unit.categoria]}{parent.unit.mejoras.length ? ` · Mejoras: ${parent.unit.mejoras.map((upgrade) => upgrade.nombre).join(", ")}` : ""}</span>
+                <strong>{getUnitEntryPoints(parent.unit)} pt{children.length ? ` · Grupo ${getUnitEntryPoints(parent.unit) + children.reduce((sum, child) => sum + getUnitEntryPoints(child.unit), 0)} pt` : ""}</strong>
+              </div>
+              {children.length > 0 && <ul className="print-counterparts">
+                {children.map((child) => <li key={`${child.unit.carta_id}-${child.index}`} className="print-unit-row">
+                  <span><strong>{child.unit.nombre}</strong> · Contrapartida · {CATEGORY_LABELS[child.unit.categoria]}{child.unit.mejoras.length ? ` · Mejoras: ${child.unit.mejoras.map((upgrade) => upgrade.nombre).join(", ")}` : ""}</span>
+                  <strong>{getUnitEntryPoints(child.unit)} pt</strong>
+                </li>)}
+              </ul>}
+            </li>;
+          })}
+        </ul>
+        <h2>Mazo de mando</h2>
+        <ul>{deck.filter((slot) => slot.carta_id).map((slot, index) => <li key={`${slot.carta_id}-${index}`}>Prioridad {slot.prioridad}: {slot.nombre}</li>)}</ul>
+        <h2>Mazo de batalla</h2>
+        <p>Misión: {selectedObjectives.map((card) => card.nombre).join(", ") || "Sin seleccionar"}</p>
+        <p>Despliegue: {selectedDeployments.map((card) => card.nombre).join(", ") || "Sin seleccionar"}</p>
+        <p>Condición: {selectedConditions.map((card) => card.nombre).join(", ") || "Sin seleccionar"}</p>
+        {notes && <><h2>Notas</h2><p>{notes}</p></>}
+      </section>
       {renderCardPicker()}
       <CardDetailsDialog card={detailCard} cards={cards} equippedUpgrades={detailEquippedUpgrades} onClose={() => { setDetailCard(null); setDetailEquippedUpgrades([]); }} />
     </SiteShell>

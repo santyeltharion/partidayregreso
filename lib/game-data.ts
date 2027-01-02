@@ -316,8 +316,36 @@ export function getUnitMaxCopies(card: Pick<Card, "es_unica" | "nombre" | "datos
   return Number.isFinite(savedLimit) && savedLimit >= 1 ? Math.floor(savedLimit) : 1;
 }
 
+export function isCounterpartUnit(card: Card | null | undefined) {
+  return card?.tipo_carta === "unidad" && card.datos.es_contrapartida === true;
+}
+
+function getUnitDependencyReferences(value: unknown): string[] {
+  if (typeof value === "string") return value.trim() ? [value.trim()] : [];
+  if (Array.isArray(value)) return value.flatMap(getUnitDependencyReferences);
+  if (isRecord(value)) return ["id", "slug", "nombre"].flatMap((key) => getUnitDependencyReferences(value[key]));
+  return [];
+}
+
+export function getUnitDependencyCard(card: Card, cards: Card[]) {
+  if (card.tipo_carta !== "unidad") return null;
+  for (const reference of getUnitDependencyReferences(card.datos.depende_de)) {
+    const normalizedReference = slugify(reference);
+    const matchedCard = cards.find((candidate) =>
+      candidate.tipo_carta === "unidad" && candidate.id === reference,
+    ) ?? cards.find((candidate) =>
+      candidate.tipo_carta === "unidad" &&
+      [candidate.nombre, candidate.datos.slug].some((value) =>
+        typeof value === "string" && slugify(value) === normalizedReference,
+      ),
+    );
+    if (matchedCard) return matchedCard;
+  }
+  return null;
+}
+
 export function isCommanderUnit(card: Card) {
-  if (card.tipo_carta !== "unidad") return false;
+  if (card.tipo_carta !== "unidad" || isCounterpartUnit(card)) return false;
   return ["categoria", "rango", "rango_unidad"].some((key) => {
     const value = card.datos[key];
     return typeof value === "string" && slugify(value) === "comandante";
