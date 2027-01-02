@@ -1,9 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FallbackIcon } from "@/components/fallback-icon";
+import { BattleDeckBoard } from "@/components/battle-deck-board";
 import { SiteShell } from "@/components/site-shell";
 import type {
   ArmyEntry,
@@ -120,6 +119,7 @@ export default function MatchPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [focusedSeat, setFocusedSeat] = useState<1 | 2>(1);
 
   const load = useCallback(async () => {
     if (!supabase) return;
@@ -193,11 +193,43 @@ export default function MatchPage() {
   const battleRow = getBattleDeckSlots(battleState.fila);
   const vetoedCards = getBattleDeckSlots(battleState.cartas_vetadas);
   const finalCards = getBattleDeckSlots(battleState.cartas_finales);
+  const seededBattleCards = getBattleDeckSlots(battleState.cartas);
+  const battleDeckCards = seededBattleCards.length
+    ? seededBattleCards
+    : [...battleRow, ...vetoedCards, ...finalCards].filter((card, index, all) =>
+      card.carta_id && all.findIndex((other) => other.carta_id === card.carta_id) === index,
+    );
   const turns = Array.isArray(battleState.turnos) ? battleState.turnos : [];
   const currentTurnIndex = typeof battleState.indice_turno === "number" ? battleState.indice_turno : 0;
   const currentTurn = turns[currentTurnIndex];
   const isMyTurn = isRecord(currentTurn) && currentTurn.jugador_id === userId;
   const turnRound = isRecord(currentTurn) && typeof currentTurn.ronda === "number" ? currentTurn.ronda : null;
+  const currentTurnPlayerId = isRecord(currentTurn) && typeof currentTurn.jugador_id === "string" ? currentTurn.jugador_id : "";
+  const bluePlayerId = myParticipation?.asiento === 1
+    ? userId
+    : opponent?.asiento === 1 ? opponent.jugador_id : "";
+  const redPlayerId = myParticipation?.asiento === 2
+    ? userId
+    : opponent?.asiento === 2 ? opponent.jugador_id : "";
+  const bluePoints = myParticipation?.asiento === 1
+    ? myParticipation.puntos_snapshot ?? null
+    : opponent?.asiento === 1 ? opponent.puntos_snapshot ?? null : null;
+  const redPoints = myParticipation?.asiento === 2
+    ? myParticipation.puntos_snapshot ?? null
+    : opponent?.asiento === 2 ? opponent.puntos_snapshot ?? null : null;
+  const pointsAreTied = typeof bluePoints === "number" && typeof redPoints === "number" && bluePoints === redPoints;
+  const lowerPointsPlayerId = typeof bluePoints === "number" && typeof redPoints === "number" && bluePoints !== redPoints
+    ? bluePoints < redPoints ? bluePlayerId : redPlayerId
+    : "";
+  const deckContributorId = typeof battleState.jugador_aportador_id === "string"
+    ? battleState.jugador_aportador_id
+    : typeof battleState.jugador_con_menos_puntos === "string"
+      ? battleState.jugador_con_menos_puntos
+      : lowerPointsPlayerId;
+  const playersBySide = [
+    { seat: 1 as const, label: "Jugador Azul", playerId: bluePlayerId, points: bluePoints },
+    { seat: 2 as const, label: "Jugador Rojo", playerId: redPlayerId, points: redPoints },
+  ];
   const canStart = Boolean(
     selectedMatch?.fase === "preparacion" &&
     myParticipation?.lista_id &&
@@ -293,7 +325,7 @@ export default function MatchPage() {
     setError("");
     setNotice("");
     try {
-      const { error: actionError } = await supabase.rpc("accion_mazo_partida", {
+      const { error: actionError } = await supabase.rpc("accion_mazo_partida_por_fila", {
         p_partida_id: selectedMatch.id,
         p_accion: action,
         p_carta_id: cartaId,
@@ -302,6 +334,25 @@ export default function MatchPage() {
       await load();
     } catch (actionError) {
       setError(`No se pudo actualizar el turno: ${messageOf(actionError)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetBattleVeto() {
+    if (!supabase || !selectedMatch) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { error: resetError } = await supabase.rpc("reiniciar_mazo_partida", {
+        p_partida_id: selectedMatch.id,
+      });
+      if (resetError) throw new Error(resetError.message);
+      setNotice("Se reinició el veto; vuelve a empezar el Jugador Azul.");
+      await load();
+    } catch (resetError) {
+      setError(`No se pudo reiniciar el veto: ${messageOf(resetError)}`);
     } finally {
       setBusy(false);
     }
@@ -361,28 +412,50 @@ export default function MatchPage() {
 
               {selectedMatch && (selectedMatch.fase === "mazo_batalla" || selectedMatch.fase === "en_curso") && <section className="border border-[#a58b55]/25 bg-[#1a1915] p-5">
                 <h2 className="font-serif text-2xl text-[#e5d4ad]">Mazo de batalla</h2>
-                <p className="mt-2 text-sm text-[#aaa18e]">El jugador con menos puntos aporta las cartas. Ambos jugadores vetan por turnos hasta cerrar la selección.</p>
-                {battleState.jugador_aportador_id && <p className="mt-2 text-sm text-[#c8bea9]">Aporta el mazo el jugador <strong className="text-[#d5b875]">{battleState.jugador_aportador_id === userId ? "tú" : "rival"}</strong> · {battleState.puntos_aportador ?? "—"} pt</p>}
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {battleRow.map((slot, index) => <article key={slot.carta_id ?? `${slot.posicion}-${index}`} className="overflow-hidden border border-[#a58b55]/30 bg-[#11110f]">
-                    <div className="relative flex h-48 items-center justify-center bg-[#1a1915]">
-                      {slot.imagen_url
-                        ? <Image src={slot.imagen_url} alt={slot.nombre ?? "Carta de batalla"} fill unoptimized sizes="(max-width: 640px) 100vw, 33vw" className="object-contain p-2" />
-                        : <FallbackIcon src={slot.icono_url ?? null} fallback={slot.nombre?.slice(0, 1) ?? "?"} className="h-16 w-16" />}
-                      <span className="absolute left-2 top-2 border border-[#a58b55]/40 bg-[#11110f]/90 px-2 py-1 text-xs text-[#d5b875]">#{slot.posicion}</span>
-                      <span className="absolute right-2 top-2 border border-[#a58b55]/40 bg-[#11110f]/90 px-2 py-1 text-xs capitalize text-[#c8bea9]">{slot.subtipo ?? "escenario"}</span>
-                    </div>
-                    <div className="p-3">
-                      <h3 className="text-sm text-[#e5d4ad]">{slot.nombre ?? "Carta de batalla"}</h3>
-                      {isMyTurn && selectedMatch.fase === "mazo_batalla" && <button type="button" disabled={busy || !slot.carta_id} onClick={() => void takeTurnAction("vetar", slot.carta_id)} className={`${buttonClass} mt-3 w-full`}>Vetar esta carta</button>}
-                    </div>
-                  </article>)}
-                  {!battleRow.length && <p className="border border-[#a58b55]/25 px-4 py-8 text-sm text-[#817967]">No quedan cartas disponibles para vetar.</p>}
+                <p className="mt-2 text-sm text-[#aaa18e]">El jugador con menos puntos aporta las cartas; en empate, el aportador se decide al azar. El veto comienza con el Jugador Azul y alterna dos turnos por jugador.</p>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {playersBySide.map((player) => {
+                    const isFocused = focusedSeat === player.seat;
+                    const isContributor = Boolean(player.playerId && player.playerId === deckContributorId);
+                    const isCurrentTurn = Boolean(player.playerId && player.playerId === currentTurnPlayerId);
+                    const isLocalPlayer = Boolean(player.playerId && player.playerId === userId);
+                    return <button
+                      key={player.seat}
+                      type="button"
+                      aria-pressed={isFocused}
+                      onClick={() => setFocusedSeat(player.seat)}
+                      className={`border p-4 text-left transition ${isFocused
+                        ? player.seat === 1 ? "border-blue-300/70 bg-blue-950/25" : "border-red-300/70 bg-red-950/20"
+                        : "border-[#a58b55]/25 bg-[#11110f] hover:border-[#d5b875]/60"}`}
+                    >
+                      <span className={`block text-xs uppercase tracking-[0.18em] ${player.seat === 1 ? "text-blue-200" : "text-red-200"}`}>{player.label}</span>
+                      <span className="mt-1 block font-serif text-lg text-[#e5d4ad]">{isLocalPlayer ? "Tú" : player.playerId ? "Rival" : "Esperando jugador"}</span>
+                      <span className="mt-1 block text-sm text-[#c8bea9]">{player.points === null ? "Puntos sin definir" : `${player.points} pt`}</span>
+                      <span className="mt-3 flex flex-wrap gap-2">
+                        {isContributor && <span className="border border-[#d5b875]/40 bg-[#29261f] px-2 py-1 text-[10px] uppercase tracking-wide text-[#e2c47e]">{pointsAreTied ? "Aporta · desempate" : "Menos puntos · aporta"}</span>}
+                        {isCurrentTurn && selectedMatch.fase === "mazo_batalla" && <span className="border border-green-400/40 bg-green-950/30 px-2 py-1 text-[10px] uppercase tracking-wide text-green-200">Turno actual · ronda {turnRound}</span>}
+                      </span>
+                    </button>;
+                  })}
                 </div>
-                {vetoedCards.length > 0 && <section className="mt-5 border-t border-[#a58b55]/20 pt-4">
-                  <h3 className="text-sm font-semibold text-[#d5b875]">Cartas vetadas ({vetoedCards.length})</h3>
-                  <ul className="mt-2 flex flex-wrap gap-2">{vetoedCards.map((slot) => <li key={slot.carta_id ?? slot.posicion} className="border border-red-500/30 bg-red-950/20 px-3 py-2 text-xs text-red-200 line-through">{slot.nombre ?? `Carta #${slot.posicion}`}</li>)}</ul>
-                </section>}
+                {pointsAreTied
+                  ? <p className="mt-3 border border-[#a58b55]/25 bg-[#11110f] px-3 py-2 text-xs text-[#d5b875]">
+                    Empate a {bluePoints} pt. {deckContributorId ? `${deckContributorId === bluePlayerId ? "Jugador Azul" : "Jugador Rojo"} aporta el mazo por desempate aleatorio.` : "El aportador se decidirá al iniciar."}
+                  </p>
+                  : lowerPointsPlayerId && <p className="mt-3 text-xs text-[#aaa18e]">{lowerPointsPlayerId === bluePlayerId ? "Jugador Azul" : "Jugador Rojo"} tiene menos puntos y aporta el mazo.</p>}
+                <p className="mt-2 text-xs text-[#817967]">Lado enfocado: Jugador {focusedSeat === 1 ? "Azul" : "Rojo"}. La selección visual no altera el turno de la partida.</p>
+                <BattleDeckBoard
+                  cards={battleDeckCards}
+                  availableCards={battleRow}
+                  vetoedCards={vetoedCards}
+                  finalCards={finalCards.length ? finalCards : battleRow}
+                  showFinal={selectedMatch.fase === "en_curso"}
+                  canVeto={isMyTurn && selectedMatch.fase === "mazo_batalla"}
+                  busy={busy}
+                  bluePlayerId={bluePlayerId}
+                  redPlayerId={redPlayerId}
+                  onVeto={(cardId) => void takeTurnAction("vetar", cardId)}
+                />
                 {selectedMatch.fase === "mazo_batalla" && <>
                   {isMyTurn && <p className="mt-3 text-sm text-[#e2c47e]">Tu turno · Ronda {turnRound}</p>}
                   {!isMyTurn && isRecord(currentTurn) && <p className="mt-3 text-sm text-[#aaa18e]">Esperando al rival · Ronda {turnRound}</p>}
@@ -391,13 +464,9 @@ export default function MatchPage() {
                   </div>}
                   <p className="mt-4 text-xs text-[#817967]">Turnos completados: {currentTurnIndex} / {turns.length || 4}</p>
                 </>}
-                {selectedMatch.fase === "en_curso" && <section className="mt-5 border-t border-green-500/25 pt-4">
-                  <h3 className="text-lg font-semibold text-green-200">Selección final de batalla ({finalCards.length})</h3>
-                  <ul className="mt-3 grid gap-2 sm:grid-cols-2">{finalCards.map((slot) => <li key={slot.carta_id ?? slot.posicion} className="flex items-center gap-3 border border-green-500/20 bg-green-950/10 p-2">
-                    <FallbackIcon src={slot.icono_url ?? null} fallback={slot.nombre?.slice(0, 1) ?? "?"} className="h-9 w-9 shrink-0" />
-                    <span className="text-sm text-[#e5d4ad]">{slot.nombre ?? `Carta #${slot.posicion}`}</span>
-                  </li>)}</ul>
-                </section>}
+                <button type="button" disabled={busy} onClick={() => {
+                  if (window.confirm("¿Reiniciar el veto y devolver todas las cartas a sus filas?")) void resetBattleVeto();
+                }} className={`${buttonClass} mt-5 border-red-400/35 text-red-200 hover:border-red-300`}>Reiniciar veto</button>
               </section>}
             </div>
 
