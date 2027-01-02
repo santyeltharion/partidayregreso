@@ -6,6 +6,7 @@ import { DieMarker } from "@/components/die-marker";
 import { CardImageViewer } from "@/components/card-image-viewer";
 import { CardDetailsDialog } from "@/components/card-details-dialog";
 import { CardEscortList } from "@/components/card-escort-list";
+import { AssociatedDefectChips } from "@/components/associated-defect-chips";
 import { FullCardPickerPanel, type FullCardPickerEntry } from "@/components/full-card-picker-panel";
 import { AttackReserveSummary } from "@/components/attack-reserve-summary";
 import { FallbackIcon } from "@/components/fallback-icon";
@@ -19,6 +20,7 @@ import {
   getAssociatedCommanderCard,
   getAssociatedCommanderLabel,
   getCardIconUrl,
+  getAssociatedDefectCards,
   getEffectiveUpgradeSlotCounts,
   getMandatoryEquipment,
   getUpgradeCategorySlug,
@@ -1070,6 +1072,7 @@ export default function ListsPage() {
               <label className="mt-4 flex items-center gap-2 text-xs text-[#aaa18e]"><input type="checkbox" checked={showAllFactions} onChange={(e) => setShowAllFactions(e.target.checked)} />Incluir cartas de ejércitos no aliados (se mostrarán avisos)</label>
               {units.length ? <ul className="mt-5 space-y-3">{units.map((unit, index) => {
                 const card = cards.find((item) => item.id === unit.carta_id);
+                const associatedDefects = card ? getAssociatedDefectCards(card, cards) : [];
                 const equippedUpgradeCards = unit.mejoras
                   .map((upgrade) => cards.find((item) => item.id === upgrade.carta_id && item.tipo_carta === "mejora"))
                   .filter((upgrade): upgrade is Card => Boolean(upgrade));
@@ -1133,6 +1136,7 @@ export default function ListsPage() {
                       </button>;
                     }) : <span className="text-xs text-[#817967]">Sin ranuras disponibles</span>}
                   </div>
+                  <AssociatedDefectChips defects={associatedDefects} className="ml-15 mt-3" />
                   {unit.mejoras.map((upgrade) => {
                     const upgradeCard = cards.find((item) => item.id === upgrade.carta_id);
                     const iconUrl = upgradeCard ? getCardIconUrl(upgradeCard) : `/iconos/mejoras/${getUpgradeCategorySlug(upgrade.tipo_mejora)}.png`;

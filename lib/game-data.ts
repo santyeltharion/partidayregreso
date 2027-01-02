@@ -373,6 +373,10 @@ export function getUnitPortraitUrl(card: Card) {
 
 export function getCardIconUrl(card: Card) {
   if (card.tipo_carta === "unidad") return getUnitPortraitUrl(card);
+  if (card.tipo_carta === "defecto") {
+    const savedIcon = card.datos.icono_url;
+    return typeof savedIcon === "string" && savedIcon.trim() ? savedIcon.trim() : card.imagen_url;
+  }
   if (card.tipo_carta === "batalla_escaramuza") {
     const savedIcon = card.datos.icono_url;
     return typeof savedIcon === "string" ? savedIcon.trim() || null : null;
@@ -391,6 +395,41 @@ export function getCardIconUrl(card: Card) {
   const upgradeType = typeof card.datos.tipo_mejora === "string" ? getUpgradeCategorySlug(card.datos.tipo_mejora) : "";
   const category = UPGRADE_CATEGORIES.find((item) => item.slug === upgradeType);
   return category ? `/iconos/mejoras/${category.slug}.png` : null;
+}
+
+function getAssociatedUnitReferences(value: unknown): string[] {
+  if (typeof value === "string") return value.split(/[\r\n,;|]/).map((reference) => reference.trim()).filter(Boolean);
+  if (Array.isArray(value)) return value.flatMap(getAssociatedUnitReferences);
+  if (isRecord(value)) {
+    return ["id", "slug", "nombre"].flatMap((key) => getAssociatedUnitReferences(value[key]));
+  }
+  return [];
+}
+
+export function getAssociatedDefectCards(unitCard: Card, cards: Card[]) {
+  if (unitCard.tipo_carta !== "unidad") return [];
+  const associatedUnitSlugs = new Set([
+    unitCard.id,
+    unitCard.nombre,
+    unitCard.datos.slug,
+    unitCard.datos.id,
+  ].filter((value): value is string => typeof value === "string" && Boolean(value.trim())).map(slugify));
+  const associatedDefectIds = new Set<string>();
+
+  return cards.filter((card) => {
+    if (card.tipo_carta !== "defecto" || associatedDefectIds.has(card.id)) return false;
+    const references = [
+      card.datos.unidad_asociada,
+      card.datos.unidad_asociada_id,
+      card.datos.unidad_asociada_slug,
+      card.datos.unidad_asociada_nombre,
+    ].flatMap(getAssociatedUnitReferences);
+    const matchesUnit = references.some((reference) =>
+      reference === unitCard.id || associatedUnitSlugs.has(slugify(reference)),
+    );
+    if (matchesUnit) associatedDefectIds.add(card.id);
+    return matchesUnit;
+  });
 }
 
 export type ArmyEntry = {
