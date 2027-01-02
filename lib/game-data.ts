@@ -399,11 +399,17 @@ export type ArmyEntry = {
   }>;
 };
 
+export type CommandDeckEntry = {
+  carta_id: string;
+  nombre: string;
+  prioridad: 1 | 2 | 3 | 4;
+};
+
 export type ListContent = {
   es_oficial?: boolean;
   es_destacada?: boolean;
   unidades: ArmyEntry[];
-  mazo_mando: Array<{ carta_id: string; nombre: string; prioridad: 1 | 2 | 3 | 4 }>;
+  mazo_mando: CommandDeckEntry[];
   carta_mando_base_id?: string;
   carta_mando_base_nombre?: string;
   objetivo_id?: string;
@@ -440,13 +446,21 @@ export type BattleDeckSlot = {
   datos?: Record<string, unknown>;
   estado: string;
   retirado_por?: string;
+  origen?: "lista" | "catalogo";
 };
 export type BattleDeckTurn = { jugador_id: string; ronda: 1 | 2 };
+export type BattleCommandChoice = CommandDeckEntry;
+export type BattleUnitActivation = { jugador_id: string; unidad_indice: number };
+export type BattleUsedCommand = { jugador_id: string; carta_id: string; turno: number; nombre?: string };
 export type BattleDeckState = {
   version: number;
   jugador_con_menos_puntos: string;
   jugador_aportador_id?: string;
+  jugador_azul_id?: string;
+  jugador_rojo_id?: string;
   puntos_aportador?: number;
+  origen_seleccion_mazo?: "veto" | "azar";
+  relleno_catalogo?: boolean;
   cartas: BattleDeckSlot[];
   fila: BattleDeckSlot[];
   descartadas: BattleDeckSlot[];
@@ -456,6 +470,10 @@ export type BattleDeckState = {
   indice_turno: number;
   acciones: Array<{ jugador_id: string; ronda: 1 | 2; accion: "pasar" | "vetar" | "quitar_izquierda"; carta_id?: string | null }>;
   catalogo_conectado: boolean;
+  turno_actual?: number;
+  activaciones_turno?: BattleUnitActivation[];
+  mandos_por_turno?: Record<string, Record<string, BattleCommandChoice>>;
+  mandos_usados?: BattleUsedCommand[];
 };
 export type OpponentListUnit = {
   carta_id: string;

@@ -10,6 +10,12 @@ const rowDefinitions: Array<{ key: BattleDeckRowKey; title: string; subtitle: st
   { key: "condicion", title: "Condición", subtitle: "Elige la primera carta disponible de esta fila para vetarla." },
 ];
 
+const finalRowDefinitions: Array<{ key: BattleDeckRowKey; title: string }> = [
+  { key: "despliegue", title: "Despliegue" },
+  { key: "mision", title: "Misión" },
+  { key: "condicion", title: "Condición" },
+];
+
 function getRowKey(subtype: string | null | undefined): BattleDeckRowKey | null {
   const normalized = (subtype ?? "mision")
     .normalize("NFD")
@@ -20,6 +26,37 @@ function getRowKey(subtype: string | null | undefined): BattleDeckRowKey | null 
   if (normalized === "despliegue") return "despliegue";
   if (normalized === "condicion") return "condicion";
   return null;
+}
+
+export function ActiveBattleCardsPanel({ cards, source }: { cards: BattleDeckSlot[]; source: "veto" | "azar" }) {
+  const activeByRow = new Map<BattleDeckRowKey, BattleDeckSlot>();
+  for (const card of cards) {
+    const rowKey = getRowKey(card.subtipo);
+    if (rowKey && card.carta_id && !activeByRow.has(rowKey)) activeByRow.set(rowKey, card);
+  }
+  return <section className="border border-green-500/30 bg-green-950/10 p-4">
+    <h2 className="font-serif text-xl text-green-100">Mazo de batalla activo</h2>
+    <div className="mt-3 grid gap-3 sm:grid-cols-3">
+      {finalRowDefinitions.map((row) => {
+        const card = activeByRow.get(row.key);
+        return <article key={row.key} className="border border-green-500/25 bg-[#11110f] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs uppercase tracking-wide text-green-300">{row.title}</p>
+            <span className="text-[10px] uppercase tracking-wide text-[#aaa18e]">{source === "azar" ? "Sorteada al azar" : "Elegida tras veto"}</span>
+          </div>
+          {card?.imagen_url
+            ? <div className="relative mt-2 h-40 overflow-hidden bg-[#1a1915]">
+              <Image src={card.imagen_url} alt={card.nombre ?? row.title} fill unoptimized sizes="(max-width: 640px) 100vw, 33vw" className="object-contain p-2" />
+            </div>
+            : <div className="mt-2 flex h-40 items-center justify-center bg-[#1a1915]">
+              {card ? <FallbackIcon src={card.icono_url ?? null} fallback={card.nombre?.slice(0, 1) ?? "?"} className="h-14 w-14" /> : <span className="text-sm text-[#817967]">Sin carta disponible</span>}
+            </div>}
+          <p className="mt-2 text-sm text-[#e5d4ad]">{card?.nombre ?? "Sin carta disponible"}</p>
+          {card?.origen === "catalogo" && <p className="mt-1 text-[10px] uppercase tracking-wide text-amber-200">Añadida desde el catálogo por falta de carta en la lista</p>}
+        </article>;
+      })}
+    </div>
+  </section>;
 }
 
 export function BattleDeckBoard({
@@ -107,6 +144,7 @@ export function BattleDeckBoard({
                   <span className="absolute left-2 top-2 border border-[#a58b55]/40 bg-[#11110f]/90 px-2 py-1 text-xs text-[#d5b875]">#{index + 1}</span>
                   {isVetoed && <span className="absolute right-2 top-2 border border-red-400/50 bg-red-950/90 px-2 py-1 text-[10px] uppercase tracking-wide text-red-200">Vetada</span>}
                   {isActive && <span className="absolute right-2 top-2 border border-green-300/50 bg-green-950/90 px-2 py-1 text-[10px] uppercase tracking-wide text-green-200">Activa</span>}
+                  {card.origen === "catalogo" && <span className="absolute bottom-2 left-2 border border-amber-400/40 bg-amber-950/90 px-2 py-1 text-[10px] uppercase tracking-wide text-amber-100">Catálogo</span>}
                   {isVetoed && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-1/2 border-t-2 border-red-400/90" />}
                 </div>
                 <div className="p-3">
