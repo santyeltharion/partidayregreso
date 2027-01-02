@@ -16,11 +16,12 @@ import { SpecialRulesSummary } from "@/components/special-rules-summary";
 import { UpgradeSlotSummary } from "@/components/upgrade-slot-summary";
 import { UpgradeKeywordChanges } from "@/components/upgrade-keyword-changes";
 import { WeaponDiceSummary } from "@/components/weapon-dice-summary";
-import { CARD_TYPE_LABELS, CARD_TYPES, getAssociatedCommanderLabel, getCardFactionSlugs, getCardIconUrl, getDefenseDieColor, getUnitMaxCopies, getUnitPortraitUrl, getUnitValueLabel, getWeaponRangeLabel, isCommanderUnit, parseUnitWeapons, type Army, type Card } from "@/lib/game-data";
+import { BATTLE_DECK_ASSOCIATED_CARD_TYPE, CARD_TYPE_LABELS, CARD_TYPES, getAssociatedCommanderLabel, getCardFactionSlugs, getCardIconUrl, getDefenseDieColor, getUnitMaxCopies, getUnitPortraitUrl, getUnitValueLabel, getWeaponRangeLabel, isCommanderUnit, parseUnitWeapons, type Army, type Card } from "@/lib/game-data";
 import { getConvenienceAllyUnitNames, hasConvenienceAllies } from "@/lib/convenience-allies";
 import { getSupabaseClient } from "@/lib/supabase";
 
 const COMMON_ARMY = "__common";
+const BATTLE_DECK_ASSOCIATED_CARDS = "__battle_deck_associated";
 
 export default function CardsCatalogPage() {
   const [cards, setCards] = useState<Card[]>([]);
@@ -72,23 +73,33 @@ export default function CardsCatalogPage() {
 
   const selectedArmy = armies.find((army) => army.slug === selectedArmySlug);
   const isCommonSelected = selectedArmySlug === COMMON_ARMY;
-  const hasCommonCards = cards.some((card) => getCardFactionSlugs(card.faccion).length === 0);
+  const isBattleDeckAssociatedSelected = selectedArmySlug === BATTLE_DECK_ASSOCIATED_CARDS;
+  const hasBattleDeckAssociatedCards = cards.some((card) => card.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE);
+  const hasCommonCards = cards.some((card) => card.tipo_carta !== BATTLE_DECK_ASSOCIATED_CARD_TYPE && getCardFactionSlugs(card.faccion).length === 0);
   const commanderCards = useMemo(() => cards.filter(isCommanderUnit), [cards]);
 
   const visibleCards = useMemo(() => cards.filter((card) => {
     const cardFactions = getCardFactionSlugs(card.faccion);
-    const belongsToArmy = isCommonSelected
-      ? cardFactions.length === 0
-      : cardFactions.length === 0 || cardFactions.includes(selectedArmySlug ?? "");
+    const belongsToArmy = isBattleDeckAssociatedSelected
+      ? card.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE
+      : card.tipo_carta !== BATTLE_DECK_ASSOCIATED_CARD_TYPE && (isCommonSelected
+        ? cardFactions.length === 0
+        : cardFactions.length === 0 || cardFactions.includes(selectedArmySlug ?? ""));
     const matchesType = !type || card.tipo_carta === type;
     const commanderLabel = card.tipo_carta === "mando" ? getAssociatedCommanderLabel(card.datos, commanderCards, card.faccion) : "";
     const searchText = `${card.nombre} ${card.reglas_texto ?? ""} ${card.faccion ?? ""} ${commanderLabel} ${JSON.stringify(card.datos)}`.toLowerCase();
     return belongsToArmy && matchesType && searchText.includes(query.toLowerCase());
-  }), [cards, commanderCards, isCommonSelected, query, selectedArmySlug, type]);
+  }), [cards, commanderCards, isBattleDeckAssociatedSelected, isCommonSelected, query, selectedArmySlug, type]);
 
   function chooseArmy(slug: string) {
     setSelectedArmySlug(slug);
     setType("");
+    setQuery("");
+  }
+
+  function chooseBattleDeckAssociatedCards() {
+    setSelectedArmySlug(BATTLE_DECK_ASSOCIATED_CARDS);
+    setType(BATTLE_DECK_ASSOCIATED_CARD_TYPE);
     setQuery("");
   }
 
@@ -109,7 +120,7 @@ export default function CardsCatalogPage() {
               </div>
               <span className="text-sm text-[#817967]">{armies.length} ejércitos</span>
             </div>
-            {armies.length || hasCommonCards ? (
+            {armies.length || hasCommonCards || hasBattleDeckAssociatedCards ? (
               <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {armies.map((army) => (
                   <li key={army.id}>
@@ -146,19 +157,30 @@ export default function CardsCatalogPage() {
                     </button>
                   </li>
                 )}
+                {hasBattleDeckAssociatedCards && (
+                  <li>
+                    <button type="button" onClick={chooseBattleDeckAssociatedCards} className="group relative block h-64 w-full overflow-hidden border border-[#a58b55]/35 bg-[radial-gradient(ellipse_at_center,#3b3424,#11110f_70%)] text-left sm:h-72">
+                      <span className="absolute inset-0 bg-gradient-to-t from-[#090908] via-[#090908]/30 to-transparent" />
+                      <span className="absolute inset-x-0 bottom-0 p-6">
+                        <span className="block text-xs uppercase tracking-[0.2em] text-[#c5a96b]">Mazo de batalla</span>
+                        <span className="mt-2 block font-serif text-2xl text-[#e2c47e]">Cartas asociadas al mazo de batalla</span>
+                      </span>
+                    </button>
+                  </li>
+                )}
               </ul>
             ) : <p className="border border-[#a58b55]/20 bg-[#1a1915] p-6 text-[#aaa18e]">No hay ejércitos ni cartas comunes disponibles.</p>}
           </section>
         ) : (
           <section className="mt-8">
             <button type="button" onClick={() => setSelectedArmySlug(null)} className="border border-[#a58b55]/40 px-4 py-2 text-sm text-[#e2c47e] transition hover:border-[#d5b875]">
-              ← Volver a los ejércitos
+              ← Volver al catálogo
             </button>
             <div className="mt-6 flex items-center gap-4">
               {selectedArmy?.icono_url && <Image src={selectedArmy.icono_url} alt="" width={52} height={52} unoptimized className="h-13 w-13 rounded-full border border-[#a58b55]/40 object-cover" />}
               <div>
-                <p className="text-xs uppercase tracking-[0.2em] text-[#a58b55]">{isCommonSelected ? "Cartas comunes" : selectedArmy?.bando === "luz" ? "Bando de la luz" : "Bando de la oscuridad"}</p>
-                <h2 className="font-serif text-3xl text-[#e2c47e]">{isCommonSelected ? "Común / Sin ejército" : selectedArmy?.nombre ?? "Ejército"}</h2>
+                <p className="text-xs uppercase tracking-[0.2em] text-[#a58b55]">{isBattleDeckAssociatedSelected ? "Mazo de batalla" : isCommonSelected ? "Cartas comunes" : selectedArmy?.bando === "luz" ? "Bando de la luz" : "Bando de la oscuridad"}</p>
+                <h2 className="font-serif text-3xl text-[#e2c47e]">{isBattleDeckAssociatedSelected ? "Cartas asociadas al mazo de batalla" : isCommonSelected ? "Común / Sin ejército" : selectedArmy?.nombre ?? "Ejército"}</h2>
               </div>
             </div>
 
@@ -175,7 +197,10 @@ export default function CardsCatalogPage() {
                 const improvementIconUrl = card.tipo_carta === "mejora" ? getCardIconUrl(card) : null;
                 const commandIconUrl = card.tipo_carta === "mando" ? getCardIconUrl(card) : null;
                 const scenarioIconUrl = card.tipo_carta === "batalla_escaramuza" ? getCardIconUrl(card) : null;
+                const battleDeckAssociatedIconUrl = card.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE ? getCardIconUrl(card) : null;
                 const isScenario = card.tipo_carta === "batalla_escaramuza";
+                const isBattleDeckAssociatedCard = card.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE;
+                const isMinimalCard = isScenario || isBattleDeckAssociatedCard;
                 const associatedCommander = card.tipo_carta === "mando" ? getAssociatedCommanderLabel(card.datos, commanderCards, card.faccion) : "";
                 const convenienceAllyNames = getConvenienceAllyUnitNames(card.datos, cards);
                 const attackIncrement = typeof card.datos.incrementos_ataque === "string" ? card.datos.incrementos_ataque : "";
@@ -185,15 +210,14 @@ export default function CardsCatalogPage() {
                 <li key={card.id} className="overflow-hidden border border-[#a58b55]/25 bg-[#1a1915]">
                   {card.imagen_url && <div className="flex items-center justify-center p-3"><CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-64 w-auto max-w-full" /></div>}
                   <div className="p-5">
-                    <div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3">{portraitUrl && <Image src={portraitUrl} alt={`Icono de ${card.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded-full object-cover" />}{improvementIconUrl && <FallbackIcon src={improvementIconUrl} fallback={card.nombre.slice(0, 1)} variant="portrait" className="h-12 w-12" />}{card.tipo_carta === "mando" && <FallbackIcon src={commandIconUrl} fallback={card.nombre.slice(0, 1)} variant="portrait" className="h-12 w-12" />}{isScenario && <FallbackIcon src={scenarioIconUrl} fallback={card.nombre.slice(0, 1)} className="h-12 w-12" />}<div><p className="text-[11px] uppercase tracking-[0.2em] text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}</p><h3 className="mt-1 font-serif text-xl text-[#e5d4ad]">{card.nombre}{!isScenario && card.es_unica ? " *" : ""}</h3>{isScenario && <p className="mt-1 text-xs capitalize text-[#aaa18e]">{String(card.datos.subtipo ?? "escenario")} · {String(card.datos.modo ?? "ambos")}</p>}{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null && <p className="mt-1 text-xs text-[#aaa18e]">Máximo: {getUnitMaxCopies(card)} {getUnitMaxCopies(card) === 1 ? "copia" : "copias"}</p>}</div></div>{card.tipo_carta !== "mando" && !isScenario && <span className="whitespace-nowrap border border-[#a58b55]/40 px-2 py-1 text-sm text-[#d5b875]">{card.puntos} pt</span>}</div>
-                    {!isScenario && card.reglas_texto && <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#aaa18e]">{card.reglas_texto}</p>}
+                    <div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3">{portraitUrl && <Image src={portraitUrl} alt={`Icono de ${card.nombre}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded-full object-cover" />}{improvementIconUrl && <FallbackIcon src={improvementIconUrl} fallback={card.nombre.slice(0, 1)} variant="portrait" className="h-12 w-12" />}{card.tipo_carta === "mando" && <FallbackIcon src={commandIconUrl} fallback={card.nombre.slice(0, 1)} variant="portrait" className="h-12 w-12" />}{isScenario && <FallbackIcon src={scenarioIconUrl} fallback={card.nombre.slice(0, 1)} className="h-12 w-12" />}{isBattleDeckAssociatedCard && <FallbackIcon src={battleDeckAssociatedIconUrl} fallback={card.nombre.slice(0, 1)} variant="portrait" className="h-12 w-12" />}<div><p className="text-[11px] uppercase tracking-[0.2em] text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}</p><h3 className="mt-1 font-serif text-xl text-[#e5d4ad]">{card.nombre}{!isMinimalCard && card.es_unica ? " *" : ""}</h3>{isScenario && <p className="mt-1 text-xs capitalize text-[#aaa18e]">{String(card.datos.subtipo ?? "escenario")} · {String(card.datos.modo ?? "ambos")}</p>}{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null && <p className="mt-1 text-xs text-[#aaa18e]">Máximo: {getUnitMaxCopies(card)} {getUnitMaxCopies(card) === 1 ? "copia" : "copias"}</p>}</div></div>{card.tipo_carta !== "mando" && !isMinimalCard && <span className="whitespace-nowrap border border-[#a58b55]/40 px-2 py-1 text-sm text-[#d5b875]">{card.puntos} pt</span>}</div>
+                    {!isMinimalCard && card.reglas_texto && <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#aaa18e]">{card.reglas_texto}</p>}
                     {associatedCommander && <p className="mt-3 text-sm text-[#d5b875]">Comandante asociado: {associatedCommander}</p>}
                     {card.tipo_carta === "mando" && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-4" />}
                     {card.tipo_carta === "mejora" && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-4" />}
-                    {!isScenario && <MandatoryEquipmentSummary data={card.datos} cards={cards} className="mt-4" />}
-                    {isScenario
-                      ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Cartas vinculadas" className="mt-4" />
-                      : <CardEscortList values={card.datos.sequito} cards={cards} className="mt-4" />}
+                    {!isMinimalCard && <MandatoryEquipmentSummary data={card.datos} cards={cards} className="mt-4" />}
+                    {isScenario && <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Cartas vinculadas" className="mt-4" />}
+                    {!isMinimalCard && <CardEscortList values={card.datos.sequito} cards={cards} className="mt-4" />}
                     {(card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && hasConvenienceAllies(card.datos) && <p className="mt-3 text-sm text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}
                     {card.tipo_carta === "mejora" && <>
                       <AttackReserveSummary value={card.datos.reserva_ataque} className="mt-4" />
@@ -204,8 +228,8 @@ export default function CardsCatalogPage() {
                       </div>
                       <CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-4" />
                     </>}
-                    {!isScenario && (card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-4" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-4" />)}
-                    {!isScenario && Object.keys(card.datos ?? {}).length > 0 && <dl className="mt-4 grid grid-cols-2 gap-2 border-t border-[#a58b55]/20 pt-4 text-xs">{Object.entries(card.datos).filter(([key, value]) => value != null && value !== "" && !["armas", "reserva_ataque", "icono_url", "max_copias", "palabras_clave", "palabras_clave_que_anade", "palabras_clave_que_pierde", "reglas_especiales", "mejoras_slots", "ranuras_mejora", "depende_de", "imposible_si", "mejoras_permitidas", "tipo_dado_defensa", "incrementos_ataque", "incrementos_defensa", "resistencia", "defensa", "sequito", "cambios_ranuras", "otorga_ranuras", "incompatible_con", "aliados_conveniencia", "aliados_conveniencia_legacy", "es_comandante_campo", "descartable", "restricciones", "es_heroe", "comandante_asociado", "comandante_asociado_id"].includes(key) && typeof value !== "object").slice(0, 8).map(([key, value]) => <div key={key}><dt className="text-[#817967]">{key === "valor" && card.tipo_carta === "unidad" ? getUnitValueLabel(card.datos) : key.replaceAll("_", " ")}</dt><dd className="mt-1 text-[#d1c5aa]">{typeof value === "boolean" ? value ? "Sí" : "No" : String(value)}</dd></div>)}</dl>}
+                    {!isMinimalCard && (card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-4" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-4" />)}
+                    {!isMinimalCard && Object.keys(card.datos ?? {}).length > 0 && <dl className="mt-4 grid grid-cols-2 gap-2 border-t border-[#a58b55]/20 pt-4 text-xs">{Object.entries(card.datos).filter(([key, value]) => value != null && value !== "" && !["armas", "reserva_ataque", "icono_url", "max_copias", "palabras_clave", "palabras_clave_que_anade", "palabras_clave_que_pierde", "reglas_especiales", "mejoras_slots", "ranuras_mejora", "depende_de", "imposible_si", "mejoras_permitidas", "tipo_dado_defensa", "incrementos_ataque", "incrementos_defensa", "resistencia", "defensa", "sequito", "cambios_ranuras", "otorga_ranuras", "incompatible_con", "aliados_conveniencia", "aliados_conveniencia_legacy", "es_comandante_campo", "descartable", "restricciones", "es_heroe", "comandante_asociado", "comandante_asociado_id"].includes(key) && typeof value !== "object").slice(0, 8).map(([key, value]) => <div key={key}><dt className="text-[#817967]">{key === "valor" && card.tipo_carta === "unidad" ? getUnitValueLabel(card.datos) : key.replaceAll("_", " ")}</dt><dd className="mt-1 text-[#d1c5aa]">{typeof value === "boolean" ? value ? "Sí" : "No" : String(value)}</dd></div>)}</dl>}
                     {card.tipo_carta === "unidad" && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#a58b55]/20 pt-4 text-xs text-[#c8bea9]"><span className="inline-flex items-center gap-2"><DieMarker color={defenseDie} shape="cuadrado" decorative />Defensa: {defenseDie === "rojo" ? "Rojo" : "Blanco"}</span>{attackIncrement && <span>Ataque: {attackIncrement}</span>}{defenseIncrement && <span>Incremento en defensa: {defenseIncrement}</span>}{card.datos.solitario === true && <span className="border border-[#a58b55]/35 px-2 py-1 text-[#e2c47e]">Solitario</span>}</div>}
                     {weapons.length > 0 && <section className="mt-4 border-t border-[#a58b55]/20 pt-4"><h4 className="text-xs font-semibold uppercase tracking-wider text-[#d5b875]">Armas</h4><ul className="mt-2 space-y-3">{weapons.map((weapon, index) => <li key={`${weapon.nombre}-${index}`} className="text-xs text-[#c8bea9]"><div className="flex flex-wrap items-center gap-2"><p className="font-medium text-[#e5d4ad]">{weapon.nombre || `Arma ${index + 1}`} · {weapon.tipo_ataque}{getWeaponRangeLabel(weapon) ? ` (${getWeaponRangeLabel(weapon)})` : ""}</p>{weapon.gana_incremento_impacto && <span className="border border-[#a58b55]/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[#d5b875]">Impacto +</span>}</div><div className="mt-1"><WeaponDiceSummary dice={weapon.dados} /></div>{weapon.reglas && <p className="mt-1 whitespace-pre-wrap text-[#aaa18e]">{weapon.reglas}</p>}</li>)}</ul></section>}
                     <div className="mt-5 flex flex-wrap gap-2">

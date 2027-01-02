@@ -1,8 +1,11 @@
+export const BATTLE_DECK_ASSOCIATED_CARD_TYPE = "carta_asociada_mazo_batalla" as const;
+
 export const CARD_TYPES = [
   "unidad",
   "mejora",
   "mando",
   "batalla_escaramuza",
+  BATTLE_DECK_ASSOCIATED_CARD_TYPE,
   "defecto",
 ] as const;
 
@@ -378,6 +381,10 @@ export function getCardIconUrl(card: Card) {
     const savedIcon = card.datos.icono_url;
     return typeof savedIcon === "string" ? savedIcon.trim() || null : null;
   }
+  if (card.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE) {
+    const savedIcon = card.datos.icono_url;
+    return typeof savedIcon === "string" ? savedIcon.trim() || null : null;
+  }
   if (card.tipo_carta !== "mejora") return null;
   const savedIcon = card.datos.icono_url;
   if (typeof savedIcon === "string" && savedIcon.trim()) return savedIcon.trim();
@@ -502,6 +509,7 @@ export const CARD_TYPE_LABELS: Record<CardType, string> = {
   mejora: "Mejora",
   mando: "Mando",
   batalla_escaramuza: "Batalla / Escaramuza",
+  [BATTLE_DECK_ASSOCIATED_CARD_TYPE]: "Cartas asociadas al mazo de batalla",
   defecto: "Defecto",
 };
 

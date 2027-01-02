@@ -3,12 +3,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { getSupabaseClient } from "@/lib/supabase";
+import { BATTLE_DECK_ASSOCIATED_CARD_TYPE } from "@/lib/game-data";
 import { ArmiesTab, BlogTab, CardsTab, SavedListsTab } from "./_components";
 
-type Tab = "ejercitos" | "cartas" | "blog" | "listas";
+type Tab = "ejercitos" | "cartas" | "cartas_mazo_batalla" | "blog" | "listas";
 const tabs: Array<{ id: Tab; label: string }> = [
   { id: "ejercitos", label: "Ejércitos" },
   { id: "cartas", label: "Cartas" },
+  { id: "cartas_mazo_batalla", label: "Cartas asociadas al mazo de batalla" },
   { id: "blog", label: "Blog" },
   { id: "listas", label: "Listas" },
 ];
@@ -36,6 +38,7 @@ export default function AdminPage() {
     void Promise.resolve().then(() => {
       const requestedTab = new URLSearchParams(window.location.search).get("tab");
       if (requestedTab === "cartas") setActiveTab("cartas");
+      if (requestedTab === "cartas_mazo_batalla") setActiveTab("cartas_mazo_batalla");
     });
   }, []);
 
@@ -113,6 +116,7 @@ export default function AdminPage() {
             </nav>
             {activeTab === "ejercitos" && <ArmiesTab supabase={supabase} />}
             {activeTab === "cartas" && <CardsTab supabase={supabase} />}
+            {activeTab === "cartas_mazo_batalla" && <CardsTab supabase={supabase} fixedType={BATTLE_DECK_ASSOCIATED_CARD_TYPE} />}
             {activeTab === "blog" && <BlogTab supabase={supabase} />}
             {activeTab === "listas" && <SavedListsTab supabase={supabase} />}
           </>

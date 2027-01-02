@@ -9,7 +9,7 @@ La ruta `/admin` requiere inicio de sesión con correo y contraseña de Supabase
 El proyecto espera el esquema activo:
 
 - `facciones`: `id`, `nombre`, `slug`, `bando` (`luz`/`oscuridad`), `icono_url`, `imagen_portada_url`, `color_hex`, `descripcion`, `aliados` (`text[]`).
-- `cartas`: `id`, `nombre`, `es_unica`, `tipo_carta` (`unidad`, `mejora`, `mando`, `batalla_escaramuza`, `defecto`), `faccion` (slug, array JSON de slugs serializado como texto o `null`), `puntos`, `imagen_url`, `reglas_texto`, `datos` (`jsonb`).
+- `cartas`: `id`, `nombre`, `es_unica`, `tipo_carta` (`unidad`, `mejora`, `mando`, `batalla_escaramuza`, `carta_asociada_mazo_batalla`, `defecto`), `faccion` (slug, array JSON de slugs serializado como texto o `null`), `puntos`, `imagen_url`, `reglas_texto`, `datos` (`jsonb`).
 - `entradas_blog`: `id`, `titulo`, `slug`, `resumen`, `contenido`, `imagen_url`, `publicado`, `created_at`.
 - `ejercitos`: `id`, `user_id`, `nombre`, `modo`, `faccion`, `limite_puntos`, `contenido` (`jsonb`). Las marcas `es_oficial` y `es_destacada` se almacenan dentro de ese JSONB, sin columnas adicionales. `user_id` referencia al propietario de Supabase Auth; solo las filas antiguas pueden tenerlo en `NULL`.
 
@@ -21,7 +21,7 @@ Los campos de `cartas.datos` siguen las estructuras compartidas para cada tipo; 
 
 Los alcances de armas aceptan fracciones como `1/2` y decimales con punto o coma; se normalizan a números dentro de `cartas.datos` (`jsonb`), así que no requieren cambio SQL ni migración.
 
-Las cartas de mando pueden guardar `datos.icono_url` para el icono circular y `datos.reglas_especiales` como lista de IDs del catálogo `lib/special-rules.ts`; no requieren columnas ni migraciones SQL. Los mandos antiguos conservan `datos.texto_ordenes` y `reglas_texto` al editarse, aunque ya no se muestran como campos editables.
+Las cartas de mando pueden guardar `datos.icono_url` para el icono circular y `datos.reglas_especiales` como lista de IDs del catálogo `lib/special-rules.ts`; no requieren columnas ni migraciones SQL. Las cartas asociadas al mazo de batalla guardan únicamente el icono circular en `datos.icono_url` y la imagen completa en `imagen_url`; tampoco requieren columnas nuevas. Los mandos antiguos conservan `datos.texto_ordenes` y `reglas_texto` al editarse, aunque ya no se muestran como campos editables.
 
 Las mejoras guardan `datos.cambios_ranuras` como un objeto JSONB de slug de categoría a entero con signo; los valores positivos añaden ranuras y los negativos las quitan. `datos.otorga_ranuras` se mantiene como lista heredada de ranuras positivas para compatibilidad con datos previos. `datos.aliados_conveniencia` es una lista JSONB de IDs de unidades, mientras que `datos.es_comandante_campo` sigue siendo booleano; también se acepta el booleano histórico de `datos.aliados_conveniencia` al leer datos antiguos y se conserva como `datos.aliados_conveniencia_legacy` al editar. `datos.incompatible_con` es una lista de IDs de cartas (unidades o mejoras). `datos.sequito` es una lista opcional de IDs de cartas de unidad o mejora. Las mejoras antiguas que incluyan `datos.restricciones` o `datos.es_heroe` conservan esos valores al editarse, aunque ya no se muestran en el formulario. No se requieren columnas ni migraciones SQL.
 

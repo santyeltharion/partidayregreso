@@ -18,6 +18,7 @@ import { getKeywordId, getUpgradeKeywordChanges, KEYWORDS, normalizeKeywordValue
 import {
   CARD_TYPE_LABELS,
   CARD_TYPES,
+  BATTLE_DECK_ASSOCIATED_CARD_TYPE,
   type Card,
   type CardType,
   type MandatoryEquipment,
@@ -1010,6 +1011,7 @@ const cardDataFields: Record<CardType, DataField[]> = {
     { key: "modo", label: "Modo", kind: "select", options: ["escaramuza", "batalla", "ambos"] },
     { key: "subtipo", label: "Subtipo", kind: "select", options: ["mision", "condicion", "despliegue"] },
   ],
+  [BATTLE_DECK_ASSOCIATED_CARD_TYPE]: [],
   defecto: [{ key: "unidad_asociada", label: "Unidad asociada", kind: "text" }],
 };
 
@@ -1059,6 +1061,7 @@ function emptyCardData(type: CardType) {
     data.icono_url = "";
     data.cartas_vinculadas = [];
   }
+  if (type === BATTLE_DECK_ASSOCIATED_CARD_TYPE) data.icono_url = "";
   return data;
 }
 
@@ -1089,10 +1092,14 @@ const emptyCard: CardForm = {
   datos: emptyCardData("unidad"),
 };
 
-export function CardsTab({ supabase }: Props) {
+function emptyCardForm(type: CardType): CardForm {
+  return { ...emptyCard, tipo_carta: type, datos: emptyCardData(type) };
+}
+
+export function CardsTab({ supabase, fixedType }: Props & { fixedType?: CardType }) {
   const [cards, setCards] = useState<Card[]>([]);
   const [factions, setFactions] = useState<Army[]>([]);
-  const [form, setForm] = useState<CardForm>(emptyCard);
+  const [form, setForm] = useState<CardForm>(() => emptyCardForm(fixedType ?? "unidad"));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [cardIconFile, setCardIconFile] = useState<File | null>(null);
@@ -1133,6 +1140,10 @@ export function CardsTab({ supabase }: Props) {
 
   const edit = useCallback((card: Card) => {
     const type = CARD_TYPES.includes(card.tipo_carta) ? card.tipo_carta : "unidad";
+    if (fixedType && type !== fixedType) {
+      setError(`Esta sección solo permite editar cartas de tipo «${CARD_TYPE_LABELS[fixedType]}».`);
+      return;
+    }
     const datos = { ...emptyCardData(type), ...card.datos };
     if (type === "unidad") {
       const savedSlots = getUpgradeSlotCounts(card.datos);
@@ -1182,7 +1193,7 @@ export function CardsTab({ supabase }: Props) {
     chooseBackImagePreview(null);
     setError("");
     setSuccess("");
-  }, [cards, chooseBackImagePreview, chooseCardIconPreview, chooseImagePreview]);
+  }, [cards, chooseBackImagePreview, chooseCardIconPreview, chooseImagePreview, fixedType]);
 
   useEffect(() => {
     if (!cardsLoaded) return;
@@ -1198,10 +1209,11 @@ export function CardsTab({ supabase }: Props) {
   }, [cards, cardsLoaded, edit]);
 
   const visibleCards = useMemo(() => cards.filter((card) => {
+    if (fixedType && card.tipo_carta !== fixedType) return false;
     const factionNames = getCardFactionSlugs(card.faccion)
       .map((slug) => factions.find((faction) => faction.slug === slug)?.nombre ?? slug);
     return `${card.nombre} ${card.tipo_carta} ${factionNames.join(" ")}`.toLowerCase().includes(query.toLowerCase());
-  }), [cards, factions, query]);
+  }), [cards, factions, fixedType, query]);
   const unitCards = useMemo(() => cards.filter((card) => card.tipo_carta === "unidad" && card.id !== editingId), [cards, editingId]);
   const battleCardChoices = useMemo(() => cards.filter((card) => card.tipo_carta === "batalla_escaramuza" && card.id !== editingId), [cards, editingId]);
   const commanderCards = useMemo(() => cards.filter(isCommanderUnit), [cards]);
@@ -1257,7 +1269,7 @@ export function CardsTab({ supabase }: Props) {
 
   function reset() {
     setEditingId(null);
-    setForm(emptyCard);
+    setForm(emptyCardForm(fixedType ?? "unidad"));
     setDrafts({});
     setImageFile(null);
     setCardIconFile(null);
@@ -1353,7 +1365,9 @@ export function CardsTab({ supabase }: Props) {
   }
 
   function parseData() {
-    const parsed: Record<string, unknown> = { ...form.datos };
+    const parsed: Record<string, unknown> = form.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE
+      ? {}
+      : { ...form.datos };
     const weaponValues = form.tipo_carta === "unidad"
       ? [form.datos.armas, ...(form.datos.tiene_reverso === true ? [form.datos.armas_reverso] : [])]
       : form.tipo_carta === "mejora" ? [form.datos.reserva_ataque] : [];
@@ -1434,6 +1448,11 @@ export function CardsTab({ supabase }: Props) {
         delete parsed[legacyField];
       }
     }
+    if (form.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE) {
+      parsed.icono_url = typeof form.datos.icono_url === "string" && form.datos.icono_url.trim()
+        ? form.datos.icono_url.trim()
+        : null;
+    }
     if (form.tipo_carta === "unidad" || form.tipo_carta === "mejora") {
       if (form.datos.tiene_reverso === true) {
         parsed.tiene_reverso = true;
@@ -1500,7 +1519,7 @@ export function CardsTab({ supabase }: Props) {
           datos.reverso_url = reverso_url;
         }
       }
-      if ((form.tipo_carta === "unidad" || form.tipo_carta === "mejora" || form.tipo_carta === "mando" || form.tipo_carta === "batalla_escaramuza") && cardIconFile) {
+      if ((form.tipo_carta === "unidad" || form.tipo_carta === "mejora" || form.tipo_carta === "mando" || form.tipo_carta === "batalla_escaramuza" || form.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE) && cardIconFile) {
         const iconUrl = await uploadImage(supabase, cardIconFile, "cartas/iconos");
         const iconPath = new URL(iconUrl).pathname.split(`/${bucketName}/`)[1];
         if (iconPath) uploadedPaths.push(decodeURIComponent(iconPath));
@@ -1512,14 +1531,15 @@ export function CardsTab({ supabase }: Props) {
         if (imagePath) uploadedPaths.push(decodeURIComponent(imagePath));
       }
       const isScenarioCard = form.tipo_carta === "batalla_escaramuza";
+      const isBattleDeckAssociatedCard = form.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE;
       const payload = {
         nombre: form.nombre.trim(),
-        es_unica: isScenarioCard ? false : form.es_unica,
+        es_unica: isScenarioCard || isBattleDeckAssociatedCard ? false : form.es_unica,
         tipo_carta: form.tipo_carta,
-        faccion: isScenarioCard || !form.faccion.length ? null : JSON.stringify(form.faccion),
-        puntos: form.tipo_carta === "mando" || isScenarioCard ? 0 : Number(form.puntos),
+        faccion: isScenarioCard || isBattleDeckAssociatedCard || !form.faccion.length ? null : JSON.stringify(form.faccion),
+        puntos: form.tipo_carta === "mando" || isScenarioCard || isBattleDeckAssociatedCard ? 0 : Number(form.puntos),
         imagen_url,
-        reglas_texto: isScenarioCard ? null : form.reglas_texto || null,
+        reglas_texto: isScenarioCard || isBattleDeckAssociatedCard ? null : form.reglas_texto || null,
         datos,
       };
       const result = editingId
@@ -1567,7 +1587,7 @@ export function CardsTab({ supabase }: Props) {
         <h2 className="font-serif text-2xl text-[#e5d4ad]">{editingId ? "Editar carta" : "Crear carta"}</h2>
         <form onSubmit={save} className="mt-5 space-y-4">
           <label className="block text-sm text-[#c8bea9]">Nombre<input required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={fieldClass} /></label>
-          {form.tipo_carta !== "batalla_escaramuza" && <div className="flex flex-wrap items-end gap-4">
+          {form.tipo_carta !== "batalla_escaramuza" && form.tipo_carta !== BATTLE_DECK_ASSOCIATED_CARD_TYPE && <div className="flex flex-wrap items-end gap-4">
             <label className="flex items-center gap-3 py-3 text-sm text-[#c8bea9]"><input type="checkbox" checked={form.es_unica} onChange={(event) => {
               const checked = event.target.checked;
               setForm((current) => ({
@@ -1580,8 +1600,10 @@ export function CardsTab({ supabase }: Props) {
             }} />Carta única (*).</label>
             {form.tipo_carta === "unidad" && form.es_unica && <label className="block min-w-36 text-sm text-[#c8bea9]">Máximo de copias<input type="number" min="1" step="1" value={Math.max(1, Math.floor(Number(form.datos.max_copias) || 1))} onChange={(event) => updateDataValue("max_copias", Math.max(1, Math.floor(Number(event.target.value) || 1)))} className={fieldClass} /></label>}
           </div>}
-          <label className="block text-sm text-[#c8bea9]">Tipo de carta<select value={form.tipo_carta} onChange={(e) => changeType(e.target.value as CardType)} className={fieldClass}>{CARD_TYPES.map((type) => <option key={type} value={type}>{CARD_TYPE_LABELS[type]}</option>)}</select></label>
-          {form.tipo_carta !== "batalla_escaramuza" && <div className="flex items-end gap-3">
+          {fixedType
+            ? <p className="text-sm text-[#c8bea9]">Tipo de carta: <span className="text-[#d5b875]">{CARD_TYPE_LABELS[fixedType]}</span></p>
+            : <label className="block text-sm text-[#c8bea9]">Tipo de carta<select value={form.tipo_carta} onChange={(e) => changeType(e.target.value as CardType)} className={fieldClass}>{CARD_TYPES.map((type) => <option key={type} value={type}>{CARD_TYPE_LABELS[type]}</option>)}</select></label>}
+          {form.tipo_carta !== "batalla_escaramuza" && form.tipo_carta !== BATTLE_DECK_ASSOCIATED_CARD_TYPE && <div className="flex items-end gap-3">
             <fieldset className="min-w-0 flex-1 text-sm text-[#c8bea9]">
               <legend>Ejércitos</legend>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -1591,9 +1613,9 @@ export function CardsTab({ supabase }: Props) {
               <span className="mt-1 block text-xs text-[#817967]">Selecciona uno o varios ejércitos; elige común para quitar la adscripción.</span>
             </fieldset>
           </div>}
-          {form.tipo_carta !== "mando" && form.tipo_carta !== "batalla_escaramuza" && <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>}
-          {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora" || form.tipo_carta === "mando" || form.tipo_carta === "batalla_escaramuza") && <CardIconEditor
-            label={form.tipo_carta === "unidad" ? "Icono de unidad" : form.tipo_carta === "mejora" ? "Icono de mejora" : form.tipo_carta === "mando" ? "Icono de mando" : "Icono de escenario"}
+          {form.tipo_carta !== "mando" && form.tipo_carta !== "batalla_escaramuza" && form.tipo_carta !== BATTLE_DECK_ASSOCIATED_CARD_TYPE && <label className="block text-sm text-[#c8bea9]">Puntos<input type="number" min="0" step="1" value={form.puntos} onChange={(e) => setForm({ ...form, puntos: Number(e.target.value) })} className={fieldClass} /></label>}
+          {(form.tipo_carta === "unidad" || form.tipo_carta === "mejora" || form.tipo_carta === "mando" || form.tipo_carta === "batalla_escaramuza" || form.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE) && <CardIconEditor
+            label={form.tipo_carta === "unidad" ? "Icono de unidad" : form.tipo_carta === "mejora" ? "Icono de mejora" : form.tipo_carta === "mando" ? "Icono de mando" : form.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE ? "Icono circular" : "Icono de escenario"}
             value={savedCardIconUrl}
             previewUrl={cardIconPreviewUrl}
             fallbackUrl={form.tipo_carta === "mejora" ? defaultImprovementIconUrl : null}
@@ -1601,7 +1623,11 @@ export function CardsTab({ supabase }: Props) {
             onUrlChange={(url) => { setCardIconFile(null); chooseCardIconPreview(null); updateDataValue("icono_url", url); }}
             onFileChange={(file) => { setCardIconFile(file); chooseCardIconPreview(file); }}
           />}
-          {form.tipo_carta === "unidad" ? <>
+          {form.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE ? <>
+            <label className="block text-sm text-[#c8bea9]">Imagen de carta · URL<input value={form.imagen_url} onChange={(e) => { setImageFile(null); chooseImagePreview(null); setForm({ ...form, imagen_url: e.target.value }); }} className={fieldClass} /></label>
+            <label className="block text-sm text-[#c8bea9]">Imagen de carta · Subir archivo<input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImageFile(file); chooseImagePreview(file); }} className={fieldClass} /></label>
+            {(imagePreviewUrl || form.imagen_url) && <div className="flex justify-center border border-[#a58b55]/25 bg-[#1a1915] p-3"><CardImageViewer frontUrl={imagePreviewUrl ?? form.imagen_url} cardName={form.nombre || "Carta"} cardType={form.tipo_carta} cardData={form.datos} className="h-48 w-auto max-w-full" /></div>}
+          </> : form.tipo_carta === "unidad" ? <>
             <section className="space-y-3 border-t border-[#a58b55]/20 pt-4">
               <h3 className="font-serif text-lg text-[#d5b875]">Imagen de carta</h3>
               <label className="block text-sm text-[#c8bea9]">URL de la carta<input value={form.imagen_url} onChange={(e) => { setImageFile(null); chooseImagePreview(null); setForm({ ...form, imagen_url: e.target.value }); }} className={fieldClass} /></label>
@@ -1628,8 +1654,8 @@ export function CardsTab({ supabase }: Props) {
               </>}
             </>}
           </section>}
-          {form.tipo_carta !== "mando" && form.tipo_carta !== "batalla_escaramuza" && <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>}
-          <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
+          {form.tipo_carta !== "mando" && form.tipo_carta !== "batalla_escaramuza" && form.tipo_carta !== BATTLE_DECK_ASSOCIATED_CARD_TYPE && <label className="block text-sm text-[#c8bea9]">Reglas<textarea rows={3} value={form.reglas_texto} onChange={(e) => setForm({ ...form, reglas_texto: e.target.value })} className={fieldClass} /></label>}
+          {form.tipo_carta !== BATTLE_DECK_ASSOCIATED_CARD_TYPE && <fieldset className="space-y-4 border-t border-[#a58b55]/20 pt-4"><legend className="px-2 font-serif text-lg text-[#d5b875]">Datos de {CARD_TYPE_LABELS[form.tipo_carta]}</legend>
             {cardDataFields[form.tipo_carta].map((field) => field.key === "categoria" ? (
               <div key={field.key} className="text-sm text-[#c8bea9]">
                 <p>{field.label}</p>
@@ -1831,26 +1857,28 @@ export function CardsTab({ supabase }: Props) {
                 </div>
               </section>
             </>}
-          </fieldset>
+          </fieldset>}
           <div className="flex gap-3"><button disabled={busy} className={buttonClass}>{busy ? "Guardando..." : editingId ? "Guardar cambios" : "Crear carta"}</button>{editingId && <button type="button" onClick={reset} className="border border-[#a58b55]/50 px-4">Cancelar</button>}</div>
         </form>
         <Status error={error} success={success} />
       </section>
       <section>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl text-[#e5d4ad]">Cartas ({cards.length})</h2><input placeholder="Buscar cartas..." value={query} onChange={(e) => setQuery(e.target.value)} className="border border-[#a58b55]/40 bg-[#11110f] px-3 py-2" /></div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl text-[#e5d4ad]">{fixedType ? CARD_TYPE_LABELS[fixedType] : "Cartas"} ({visibleCards.length})</h2><input placeholder="Buscar cartas..." value={query} onChange={(e) => setQuery(e.target.value)} className="border border-[#a58b55]/40 bg-[#11110f] px-3 py-2" /></div>
         <div className="space-y-3">{visibleCards.map((card) => {
           const unitPortrait = card.tipo_carta === "unidad" ? getUnitPortraitUrl(card) : null;
           const separatePortrait = unitPortrait && unitPortrait !== card.imagen_url ? unitPortrait : null;
-          const cardIcon = card.tipo_carta === "mejora" || card.tipo_carta === "mando" || card.tipo_carta === "batalla_escaramuza" ? getCardIconUrl(card) : null;
+          const isBattleDeckAssociatedCard = card.tipo_carta === BATTLE_DECK_ASSOCIATED_CARD_TYPE;
+          const isMinimalCard = card.tipo_carta === "batalla_escaramuza" || isBattleDeckAssociatedCard;
+          const cardIcon = card.tipo_carta === "mejora" || card.tipo_carta === "mando" || isMinimalCard ? getCardIconUrl(card) : null;
           const cardFactions = getCardFactionSlugs(card.faccion);
           const cardFactionNames = cardFactions.map((slug) => factions.find((faction) => faction.slug === slug)?.nombre ?? slug);
           const convenienceAllyNames = getConvenienceAllyUnitNames(card.datos, cards);
           const factionIcon = factions.find((f) => cardFactions.includes(f.slug));
           return <article key={card.id} className="flex flex-wrap items-center gap-3 border border-[#a58b55]/25 bg-[#1a1915] p-4">
-            {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !card.imagen_url && !cardIcon && card.tipo_carta !== "mando" && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
-            {(cardIcon || card.tipo_carta === "mando" || card.tipo_carta === "batalla_escaramuza") && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mejora" || card.tipo_carta === "mando" ? "portrait" : "default"} className="h-14 w-14" />}
+            {separatePortrait ? <Image src={separatePortrait} alt={`Icono de ${card.nombre}`} width={56} height={56} unoptimized className="h-14 w-14 rounded-full object-cover" /> : !isBattleDeckAssociatedCard && !card.imagen_url && !cardIcon && card.tipo_carta !== "mando" && <IconPreview src={factionIcon?.icono_url} alt="" color={factionIcon?.color_hex} />}
+            {(cardIcon || card.tipo_carta === "mando" || card.tipo_carta === "batalla_escaramuza" || isBattleDeckAssociatedCard) && <FallbackIcon src={cardIcon} fallback={card.nombre.slice(0, 1)} variant={card.tipo_carta === "mejora" || card.tipo_carta === "mando" || isBattleDeckAssociatedCard ? "portrait" : "default"} className="h-14 w-14" />}
             {card.imagen_url && <CardImageViewer frontUrl={card.imagen_url} backUrl={typeof card.datos.reverso_url === "string" ? card.datos.reverso_url : null} cardName={card.nombre} cardType={card.tipo_carta} cardData={card.datos} className="h-16 w-auto max-w-full shrink-0" />}
-            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}{card.tipo_carta === "batalla_escaramuza" ? ` · ${String(card.datos.subtipo ?? "escenario")} · ${String(card.datos.modo ?? "ambos")}` : ` · ${cardFactionNames.join(", ") || "Común"}${card.tipo_carta !== "mando" ? ` · ${card.puntos} pt` : ""}`}{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null && ` · Máx. ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}`}</p>{card.tipo_carta === "batalla_escaramuza" ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Vinculadas" className="mt-2" /> : card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-2" /> : <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}{card.tipo_carta !== "batalla_escaramuza" && (card.tipo_carta === "mando" || card.tipo_carta === "mejora") && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{(card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && hasConvenienceAllies(card.datos) && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}{card.tipo_carta === "mejora" && <><AttackReserveSummary value={card.datos.reserva_ataque} className="mt-2" />{card.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}<UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
+            <div className="min-w-0 flex-1"><h3 className="text-[#e5d4ad]">{card.nombre}{!isMinimalCard && card.es_unica ? " *" : ""}</h3><p className="text-xs text-[#a58b55]">{CARD_TYPE_LABELS[card.tipo_carta]}{card.tipo_carta === "batalla_escaramuza" ? ` · ${String(card.datos.subtipo ?? "escenario")} · ${String(card.datos.modo ?? "ambos")}` : isBattleDeckAssociatedCard ? "" : ` · ${cardFactionNames.join(", ") || "Común"}${card.tipo_carta !== "mando" ? ` · ${card.puntos} pt` : ""}`}{card.tipo_carta === "unidad" && getUnitMaxCopies(card) !== null && ` · Máx. ${getUnitMaxCopies(card)} ${getUnitMaxCopies(card) === 1 ? "copia" : "copias"}`}</p>{card.tipo_carta === "batalla_escaramuza" ? <CardEscortList values={card.datos.cartas_vinculadas} cards={cards} label="Vinculadas" className="mt-2" /> : card.tipo_carta === "mejora" ? <UpgradeKeywordChanges data={card.datos} className="mt-2" /> : !isBattleDeckAssociatedCard && <KeywordChips values={card.datos.palabras_clave} className="mt-2" />}{card.tipo_carta !== "batalla_escaramuza" && !isBattleDeckAssociatedCard && (card.tipo_carta === "mando" || card.tipo_carta === "mejora") && <SpecialRulesSummary values={card.datos.reglas_especiales} className="mt-2" />}{(card.tipo_carta === "unidad" || card.tipo_carta === "mejora") && hasConvenienceAllies(card.datos) && <p className="mt-2 text-xs text-[#d5b875]">Aliados de conveniencia: {convenienceAllyNames.join(", ") || "configuración anterior sin unidades específicas"}</p>}{card.tipo_carta === "mejora" && <><AttackReserveSummary value={card.datos.reserva_ataque} className="mt-2" />{card.datos.descartable === true && <p className="mt-2 text-xs text-[#d5b875]">Descartable</p>}<UpgradeSlotSummary data={card.datos} className="mt-2" /><CardEscortList values={card.datos.sequito} cards={cards} className="mt-2" /><CardEscortList values={card.datos.incompatible_con} cards={cards} label="Incompatible con" className="mt-2" />{card.datos.es_comandante_campo === true && <p className="mt-2 text-xs text-[#d5b875]">Comandante de campo</p>}</>}</div><button onClick={() => edit(card)} className="text-[#d5b875]">Editar</button><button onClick={() => void remove(card)} className="text-red-300">Borrar</button>
           </article>;
         })}</div>
         <Status error={error} success={success} />
